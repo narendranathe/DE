@@ -73,7 +73,8 @@ async function accountRequest(action,token){
 }
 function importGuest(){
   if(!profile || localStorage.getItem(prefix+'offered'))return;
-  const guestKeys=Object.keys(localStorage).filter(k=>k.startsWith(guest)&&k!==guest+'commit');
+  const guestKeys=Object.keys(localStorage).filter(k=>k.startsWith(guest)&&
+    /^(0[1-9]|[12]\d|30|classic|resume)\./.test(k.slice(guest.length)));
   const classicExists=Object.values(originalClassic).some(k=>localStorage.getItem(k)!==null);
   if(!guestKeys.length&&!classicExists)return;
   if(!confirm('Copy existing guest work on this browser to @'+profile.login+' for private backup? The guest copy stays separate.')){
@@ -126,8 +127,13 @@ function get(day,key){
   return rec?rec.value:blank[key];
 }
 function set(day,key,value,auto=false){
-  if(!fields.includes(key)||get(day,key)===value)return;
+  if(!fields.includes(key))return;
   const prev=items.get(storageKey(day,key));
+  if(get(day,key)===value){
+    // A new answer can pass a checkpoint that was already checked.
+    if(auto&&prev?.dirty)schedule();
+    return;
+  }
   const base=prev?prev.base:blank[key];
   // Even a revert must be queued if the earlier edit could be in flight.
   put({day,key,value,base,dirty:true,conflict:prev?.conflict});
@@ -231,10 +237,22 @@ function leave(clean){
   }catch(_){status('Clear site data to sign out','error');return}
   location.replace(location.pathname);
 }
+function localPractice(){
+  const start=prefix+'pad.', data={};
+  try{
+    for(const k of Object.keys(localStorage)){
+      if(k.startsWith(start)&&/^\d\d\.(sql|python)\.(scratch|sample\.\d|call)$/.test(k.slice(start.length))){
+        data[k.slice(start.length)]=localStorage.getItem(k);
+      }
+    }
+  }catch(_){/* Export synced fields even when storage is unavailable. */}
+  return data;
+}
 async function disconnect(){
   if(!pair||closing)return;
   if(summary().pending)await flush('manual');
   const clean=!volatile&&!working&&!summary().pending;
+  if(clean&&Object.keys(localPractice()).length&&!confirm('Signing out clears local walkthroughs, scratch code and custom inputs. Cancel and choose Export progress to keep a copy. Sign out now?'))return;
   if(!clean&&!confirm('Some work has not synced. Sign out and keep it on this browser for your next sign-in?'))return;
   closing=true;
   try{await accountRequest('logout',pair)}
@@ -246,7 +264,7 @@ async function disconnect(){
   leave(clean);
 }
 function snapshot(){
-  return JSON.stringify({version:1,exported:new Date().toISOString(),fields:[...items.values()]},null,2);
+  return JSON.stringify({version:1,exported:new Date().toISOString(),fields:[...items.values()],practice:localPractice()},null,2);
 }
 function classicSave(key,auto){
   try{
@@ -263,7 +281,7 @@ function classicSave(key,auto){
     loadedClassic[key]=v;
   }catch(_){volatile=true;status('Could not save locally','error')}
 }
-window.PracticeSync={ready:connect(),classicKey:k=>classic[k],get,set,flush,resolve,summary,disconnect,snapshot,link:day=>linkMap[day]};
+window.PracticeSync={ready:connect(),classicKey:k=>classic[k],padKey:k=>prefix+'pad.'+k,get,set,flush,resolve,summary,disconnect,snapshot,link:day=>linkMap[day]};
 window.addEventListener('storage',e=>{
   if(e.key===authKey||e.key===null){
     closing=true;pair=null;location.replace(location.pathname);return;

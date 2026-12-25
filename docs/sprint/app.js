@@ -2,7 +2,7 @@
 'use strict';
 const $ = id=>document.getElementById(id);
 const sync=window.PracticeSync;
-await sync.ready;
+await Promise.all([sync.ready,window.Workshop.ready]);
 const make=(tag,text,cls)=>{
   const el=document.createElement(tag);
   if(text!==undefined)el.textContent=text;
@@ -30,7 +30,7 @@ const params=new URLSearchParams(location.search);
 let cursor=Number(params.get('day'))-1;
 const explicitDay=!!lessons[cursor];
 const openDay=()=>{const i=lessons.findIndex(l=>sync.get(l.day,'progress')!=='Done');return i<0?29:i};
-let block=0,filter='all',touched=explicitDay,firstLoad=true,run=0,end=0,left=0,toastTimer;
+let block=0,filter='all',touched=explicitDay,firstLoad=true,dispose=null,end=0,left=0,toastTimer;
 function resume(){
   const saved=/^(0[1-9]|[12]\d|30):([0-5])$/.exec(sync.get('resume','location')||'');
   if(!explicitDay)cursor=saved?Number(saved[1])-1:openDay();
@@ -51,11 +51,11 @@ function edit(key,value,checkpoint=false){
   sync.set(lesson().day,key,value,checkpoint);
   paint();
 }
-function select(i,b=0){
+function select(i,b=0,mode=''){
   if(!lessons[i]||b<0||b>5)return;
   touched=true;cursor=i;block=b;
   remember();
-  history.replaceState(null,'','?day='+lesson().day+'&block='+block);
+  history.replaceState(null,'','?day='+lesson().day+'&block='+block+(mode?'&mode='+mode:''));
   render();window.scrollTo(0,0);
 }
 function rail(){
@@ -151,47 +151,28 @@ function title(t){
   start.id='start';timer.append(clock,start);bar.append(make('h2',t),timer);panel.append(bar);timerTick();
 }
 function coding(kind){
-  const l=lesson(), ex=l[kind], key=kind+'Code',done=kind+'Done',sql=kind==='sql';
-  title(ex.title);
-  panel.append(make('p',ex.prompt,'prompt'));
-  if(sql)panel.append(detail('Schema & sample rows',make('pre',ex.setup)));
-  const editor=note(sql?'SQLite query':'Python 3',''+key,sql?'Write your SELECT here…':'Implement solve…',11);
-  const text=editor.querySelector('textarea');text.className='editor';text.spellcheck=false;
-  if(!get(key)&&!sql)text.value=ex.starter;
-  const output=make('div',undefined,'result');output.hidden=true;output.setAttribute('role','status');
-  text.clearResult=()=>{output.hidden=true;output.classList.remove('good');output.replaceChildren()};
-  text.addEventListener('input',text.clearResult);
-  const show=msg=>{output.hidden=false;output.replaceChildren(make('pre',msg))};
-  const actions=make('div',undefined,'flex gap');
-  const stop=button('Stop',()=>window.SprintRunner.stop());stop.hidden=true;
-  const start=button('Run checks',async()=>{
-    const id=++run,src=text.value;
-    touched=true;remember();
-    output.className='result';start.disabled=true;stop.hidden=false;
-    const verdict=await window.SprintRunner.run(kind,ex,src,show);
-    if(id!==run)return;
-    start.disabled=false;stop.hidden=true;
-    if(text.value!==src){show('Your answer changed during the run. Check the new version.');return}
-    show(verdict.message);
-    if(verdict.ok){
-      output.classList.add('good');
+  const l=lesson(), key=kind+'Code',done=kind+'Done';
+  title(l[kind].title);
+  dispose=window.Workshop.open({
+    host:panel,lesson:l,kind,note,box,detail,toast,
+    remember(){touched=true;remember()},
+    passed(source){
       edit(done,true,true);
-      sync.set(l.day,key,src,true);
-      const tick=panel.querySelector('input[type="checkbox"]');tick.checked=true;
+      sync.set(l.day,key,source,true);
+      panel.querySelector('[data-key="'+done+'"]').checked=true;
     }
-  },'primary');
-  text.onkeydown=e=>{if(e.key==='Enter'&&(e.metaKey||e.ctrlKey)){e.preventDefault();start.click()}};
-  actions.append(start,stop,make('small','Runs in your browser · Ctrl/⌘ + Enter'));
-  panel.append(editor,actions,output,box(done,'Checkpoint reached · Run checks again after editing'),
-    make('p',sql?'':'Take a ten-minute break after this round.','note'),
-    detail('One hint',make('p',ex.hint)),
-    detail('Compare after your attempt',make('pre',ex.solution),make('p',ex.why),make('pre',sql?JSON.stringify(ex.expected):ex.tests)));
+  });
 }
 function recall(l){
   title('Start from memory');
+  const guides=make('div',undefined,'lesson-links');
+  guides.append(make('b','Learn by example'),
+    button('SQL · Build a query',()=>select(cursor,1,'learn')),
+    button('Python · Trace code',()=>select(cursor,2,'learn')));
   const prior=[1,3,7,21].filter(g=>cursor>=g);
   panel.append(make('p',l.question,'prompt'),note('Your explanation','recallNotes','Give a rule, a counterexample and a way to verify it.'),
     detail('Check your explanation',make('p',l.answer)));
+  panel.append(guides);
   if(prior.length)panel.append(make('h3','Spaced review'));
   for(const gap of prior){
     const prev=lessons[cursor-gap];
@@ -217,7 +198,8 @@ function debrief(l){
   mark.id='finish';panel.append(mark);
 }
 function render(){
-  run++;window.SprintRunner.stop();panel.replaceChildren();
+  if(dispose)dispose();
+  dispose=null;panel.replaceChildren();
   const l=lesson();$('jump').value=cursor;
   $('eyebrow').textContent='Day '+l.day+' / 30   ·   '+(cursor<7?'Fundamentals':cursor<14?'Business state':cursor<21?'Recovery':cursor<27?'Scale & cost':'Final interviews');
   $('topic').textContent=l.title;

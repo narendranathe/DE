@@ -247,6 +247,10 @@ def playground_panel():
 <section id="playground" class="sec">
   <h2 class="sec-h"><span class="sec-n mono">07</span> PLAYGROUND</h2>
   <div class="sec-sub mono">PYTHON AND SQL / FREE / RUNS IN YOUR BROWSER / NO SIGN-IN, NO SERVER</div>
+  <div style="display:flex;gap:12px;flex-wrap:wrap;margin:0 0 16px">
+    <a class="btn ghost" href="sprint/?day=01&amp;block=2&amp;mode=learn">STEP THROUGH PYTHON &rarr;</a>
+    <a class="btn ghost" href="sprint/?day=01&amp;block=1&amp;mode=learn">BUILD A SQL QUERY &rarr;</a>
+  </div>
   <div class="pg" id="pg">
     <div class="pg-bar">
       <div class="pg-tabs" role="tablist" aria-label="Language">
@@ -288,7 +292,7 @@ def playground_panel():
           <code>input()</code>, threads, subprocesses, your local files, Spark, Airflow and dbt. Do the real build in
           your repo; use this to try an idea in one minute.</li>
         <li><b>Download:</b> each runtime is roughly 10 MB the first time, from a public CDN
-          (jsDelivr), then your browser caches it. Your code stays in this browser only.</li>
+          (jsDelivr), then your browser caches it. With private sync enabled, your playground also backs up to your private repository.</li>
         <li><b>Try it from a card:</b> every Python and SQL code block in the day cards and cheat sheets has a
           <b>TRY IN PLAYGROUND</b> button that copies it into the editor.</li>
       </ul>

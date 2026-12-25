@@ -1,0 +1,422 @@
+{
+  "01": {
+    "concept": "Set membership before insertion",
+    "intro": "A turnstile records each badge it sees. Ask whether the badge was already present before adding it to the set.",
+    "source": "badges = [\"Mia\", \"Leo\", \"Mia\"]\nseen = set()\nrepeated = []\nfor badge in badges:\n    repeated.append(badge in seen)\n    seen.add(badge)\nprint(repeated)",
+    "question": "Which list does the turnstile print after three scans?",
+    "choices": [
+      "[True, True, True]",
+      "[False, False, True]",
+      "[False, True, True]"
+    ],
+    "correct": 1,
+    "why": "The first Mia and Leo scans each encounter a new name. By the third scan, Mia is already in the set. Adding her again leaves the set unchanged.",
+    "experiment": "Change Leo to Mia in the input. Watch which membership test first changes."
+  },
+  "02": {
+    "concept": "Distinguish zero from missing",
+    "intro": "A sensor can report a genuine zero. Checking whether a reading is None preserves actual zeros. The dictionary’s get method supplies a starting count for new readings.",
+    "source": "readings = [0, None, 3, 0]\ncounts = {}\nfor value in readings:\n    if value is not None:\n        counts[value] = counts.get(value, 0) + 1\nprint(counts.get(0, 0), len(counts))",
+    "question": "What prints for the frequency of zero and the number of distinct readings?",
+    "choices": [
+      "0 1",
+      "2 3",
+      "2 2"
+    ],
+    "correct": 2,
+    "why": "The two zeroes increment the same entry. The 3 creates one other entry. None never enters counts, leaving two distinct keys.",
+    "experiment": "Replace if value is not None with if value. Inspect what happens to zero readings."
+  },
+  "03": {
+    "concept": "Eliminate one endpoint",
+    "intro": "Two boxes must fit a weight target. In a sorted list, pairing the lightest box with the heaviest tells you whether the lightest can reach the target at all.",
+    "source": "weights = [2, 5, 7, 9]\ntarget = 12\nleft = 0\nright = len(weights) - 1\nif weights[left] + weights[right] < target:\n    left += 1\nprint(weights[left], weights[right])",
+    "question": "Which two weights remain at the endpoints after this single check?",
+    "choices": [
+      "5 9",
+      "2 7",
+      "5 7"
+    ],
+    "correct": 0,
+    "why": "Even 2 + 9 reaches only 11. Pairing 2 with a lighter box cannot help, so the left index advances to the 5. Another comparison would be needed to finish.",
+    "experiment": "Set target to 11. Watch what happens when the sum exactly equals the target."
+  },
+  "04": {
+    "concept": "Compare ordered pairs",
+    "intro": "The first field of a tuple sets priority. Python consults the second field only when the first fields tie.",
+    "source": "def newer(saved, incoming):\n    if incoming > saved:\n        return incoming\n    return saved\n\nedition = (3, 4)\nedition = newer(edition, (2, 99))\nedition = newer(edition, (3, 8))\nprint(edition)",
+    "question": "Which (edition, revision) pair survives both calls?",
+    "choices": [
+      "(2, 99)",
+      "(3, 4)",
+      "(3, 8)"
+    ],
+    "correct": 2,
+    "why": "Edition 2 loses to edition 3 even with revision 99. The final call compares two edition 3 pairs, so revision 8 beats revision 4.",
+    "experiment": "Change (2, 99) to (4, 1). Check whether the final revision can still win."
+  },
+  "05": {
+    "concept": "Trace the window boundary",
+    "intro": "A live dashboard keeps only the last ten seconds of readings. A left index can skip expired times in sorted data without deleting anything.",
+    "source": "times = [10, 10, 14, 20]\nnow = 20\ncutoff = now - 10\nleft = 0\nwhile left < len(times) and times[left] <= cutoff:\n    left += 1\nprint(times[left:])",
+    "question": "Which timestamps survive in the window (10, 20]?",
+    "choices": [
+      "[10, 14, 20]",
+      "[14, 20]",
+      "[10, 10, 14, 20]"
+    ],
+    "correct": 1,
+    "why": "The cutoff is 10 and both readings at 10 expire. The index stops at 14. The reading at 20 is inside the window.",
+    "experiment": "Change <= to < in the loop. Check how many boundary readings return."
+  },
+  "06": {
+    "concept": "Take one binary search step",
+    "intro": "A list of scanned parcels is sorted by batch. To skip a completed batch, a midpoint equal to the checkpoint belongs in the discarded left half.",
+    "source": "batches = [2, 5, 5, 8, 9]\ncheckpoint = 5\nlo, hi = 0, len(batches)\nmid = (lo + hi) // 2\nif batches[mid] <= checkpoint:\n    lo = mid + 1\nelse:\n    hi = mid\nprint(lo, hi)",
+    "question": "Which index bounds print after one comparison? The upper bound is exclusive.",
+    "choices": [
+      "3 5",
+      "2 5",
+      "0 2"
+    ],
+    "correct": 0,
+    "why": "Index 2 holds 5. The midpoint and everything to its left are already complete, so lo becomes 3. The exclusive upper bound remains 5.",
+    "experiment": "Set checkpoint to 4. Trace which bound now moves and why the midpoint stays available as an answer."
+  },
+  "07": {
+    "concept": "Subtract running totals",
+    "intro": "A running total at each boundary lets you measure any stretch between two boundaries. Start with zero so the first stretch has a left boundary.",
+    "source": "changes = [6, -2, 5, -3]\ntotals = [0]\nfor change in changes:\n    totals.append(totals[-1] + change)\nstart = 1\nend = 3\nprint(totals[end] - totals[start])",
+    "question": "What net change prints for entries at indices 1 and 2?",
+    "choices": [
+      "9",
+      "3",
+      "-2"
+    ],
+    "correct": 1,
+    "why": "The boundary totals are 0, 6, 4, 9 and 6. Subtracting the first 6 from 9 cancels the earlier contribution, leaving −2 + 5 = 3.",
+    "experiment": "Change start to 0. Explain which earlier entry now contributes."
+  },
+  "08": {
+    "concept": "Keep the furthest end",
+    "intro": "A short meeting can sit entirely inside a longer booking. When they overlap, extending a block must preserve the latest end seen so far.",
+    "source": "def covered_until(end, meeting):\n    start, finish = meeting\n    if start <= end:\n        return max(end, finish)\n    return end\n\nbusy_until = 16\nbusy_until = covered_until(busy_until, (11, 12))\nprint(busy_until)",
+    "question": "The room is already booked until 16. Which end hour prints after adding the short meeting?",
+    "choices": [
+      "16",
+      "12",
+      "11"
+    ],
+    "correct": 0,
+    "why": "The new meeting starts before 16 and ends at 12. Taking the larger of 16 and 12 preserves the longer booking.",
+    "experiment": "Replace (11, 12) with (16, 18). Watch whether touching at 16 extends the block."
+  },
+  "09": {
+    "concept": "Follow a stack backward",
+    "intro": "A browser history list works as a stack when each new page goes on the right. pop() removes and returns the latest page.",
+    "source": "history = [\"Home\"]\nhistory.append(\"Search\")\nhistory.append(\"Details\")\nclosed = history.pop()\ncurrent = history[-1]\nprint(closed, current)",
+    "question": "Which page was closed, and which page is now on top?",
+    "choices": [
+      "Home Details",
+      "Search Home",
+      "Details Search"
+    ],
+    "correct": 2,
+    "why": "Details went on last, so pop returns it and leaves Home and Search. Index −1 reads Search without removing it.",
+    "experiment": "Change pop() to pop(0). Track which page is removed and which remains on top."
+  },
+  "10": {
+    "concept": "Keep one clock per key",
+    "intro": "Two runners share a timing gate. A dictionary keeps each runner’s previous crossing so an intervening runner cannot reset the wrong clock.",
+    "source": "crossings = [(\"A\", 2), (\"B\", 8), (\"A\", 11)]\nlast = {}\ngaps = []\nfor runner, minute in crossings:\n    if runner in last:\n        gaps.append(minute - last[runner])\n    last[runner] = minute\nprint(gaps)",
+    "question": "Which elapsed times print after the three crossings?",
+    "choices": [
+      "[9]",
+      "[6, 3]",
+      "[3]"
+    ],
+    "correct": 0,
+    "why": "The first two runners each set their own starting time. A returns at 11, nine minutes after crossing at 2. The time at 8 belongs to B.",
+    "experiment": "Change the last crossing to (\"B\", 11). Check which saved time is subtracted."
+  },
+  "11": {
+    "concept": "Protect the strongest candidates",
+    "intro": "A min-heap puts its smallest value at index 0. For two finalists, heappushpop adds a challenger and returns the smallest of the three.",
+    "source": "import heapq\nfinalists = [14, 9]\nheapq.heapify(finalists)\nchallenger = 12\ndropped = heapq.heappushpop(finalists, challenger)\nprint(dropped, sorted(finalists))",
+    "question": "Which score drops out, and which sorted scores stay?",
+    "choices": [
+      "12 [9, 14]",
+      "9 [12, 14]",
+      "14 [9, 12]"
+    ],
+    "correct": 1,
+    "why": "The three scores are 9, 12 and 14. The weakest score, 9, comes out. Sorting a copy makes the remaining two easy to read.",
+    "experiment": "Change challenger to 7. Check whether a weaker challenger displaces anyone."
+  },
+  "12": {
+    "concept": "Pause a generator",
+    "intro": "A generator suspends its local variables at yield. Calling next resumes the same loop until it produces another value.",
+    "source": "def meter(steps):\n    distance = 0\n    for step in steps:\n        distance += step\n        yield distance\n\nwalk = meter([4, 3, 8])\nfirst = next(walk)\nsecond = next(walk)\nprint(first, second)",
+    "question": "What prints after asking for exactly two readings?",
+    "choices": [
+      "4 3",
+      "4 15",
+      "4 7"
+    ],
+    "correct": 2,
+    "why": "The generator pauses with distance 4. The second call resumes with that saved value and adds 3. The 8 is still waiting.",
+    "experiment": "Change the final line to print(first, second, next(walk)). Watch which step resumes the generator."
+  },
+  "13": {
+    "concept": "Find the right edge of a tie",
+    "intro": "When a schedule changes twice at the same minute, the last entry wins. bisect_right gives the insertion index after all entries equal to the search time.",
+    "source": "from bisect import bisect_right\nminutes = [5, 9, 9, 12]\ngates = [\"A\", \"B\", \"C\", \"D\"]\nnow = 9\nafter = bisect_right(minutes, now)\nprint(after, gates[after - 1])",
+    "question": "Which insertion index and gate print for minute 9?",
+    "choices": [
+      "2 B",
+      "3 C",
+      "3 D"
+    ],
+    "correct": 1,
+    "why": "Both changes at minute 9 precede insertion index 3. Stepping back to index 2 finds gate C, the last change already in effect.",
+    "experiment": "Replace both occurrences of bisect_right with bisect_left. Check which gate the unchanged subtraction now selects."
+  },
+  "14": {
+    "concept": "Combine simultaneous changes",
+    "intro": "A bike rack can gain and lose bikes in the same minute. Combine the signed changes before evaluating the number parked at that instant.",
+    "source": "parked = 4\nevents = [(8, 2), (8, -3), (9, 1)]\ndelta = {}\nfor minute, change in events:\n    delta[minute] = delta.get(minute, 0) + change\nparked += delta[8]\nprint(delta[8], parked)",
+    "question": "What net change and count print for minute 8 alone?",
+    "choices": [
+      "2 6",
+      "-3 1",
+      "-1 3"
+    ],
+    "correct": 2,
+    "why": "Two bikes arrive and three leave at minute 8, giving a net change of −1. Adding that to 4 leaves 3. Minute 9 has a separate entry.",
+    "experiment": "Move (9, 1) to (8, 1). See what happens when every change lands in one minute."
+  },
+  "15": {
+    "concept": "Stage changes in a copy",
+    "intro": "A draft dictionary can hold a proposed inventory update until a check passes. With integer values, a shallow copy keeps assignments separate from the original.",
+    "source": "stock = {\"tea\": 3}\ndraft = stock.copy()\ndraft[\"tea\"] -= 5\nif draft[\"tea\"] >= 0:\n    stock = draft\nprint(stock[\"tea\"], draft[\"tea\"])",
+    "question": "Which quantities print for the original stock and the rejected draft?",
+    "choices": [
+      "3 -2",
+      "-2 -2",
+      "3 3"
+    ],
+    "correct": 0,
+    "why": "Subtracting 5 leaves −2 only in the copy. The check fails and stock still points to the original dictionary holding 3.",
+    "experiment": "Replace draft = stock.copy() with draft = stock. Watch whether the rejected change leaks into stock."
+  },
+  "16": {
+    "concept": "Calculate a lateness boundary",
+    "intro": "A sensor gateway tracks the newest event time observed. Subtracting a delay from that maximum gives a boundary for handling delayed readings.",
+    "source": "arrivals = [12, 17, 15]\nnewest = 0\nfor minute in arrivals:\n    newest = max(newest, minute)\nboundary = newest - 3\nincoming = 14\nprint(boundary, incoming < boundary)",
+    "question": "What boundary and late flag print for the incoming reading?",
+    "choices": [
+      "12 False",
+      "14 True",
+      "14 False"
+    ],
+    "correct": 2,
+    "why": "The maximum stays at 17 even after 15 arrives. The boundary is 14. A reading equal to 14 passes the strict less-than check.",
+    "experiment": "Set incoming to 13. Watch how the comparison changes while the boundary stays fixed."
+  },
+  "17": {
+    "concept": "Advance one iterator",
+    "intro": "Each sorted feed exposes one current value. A pair of value and feed index gives a consistent winner when two values tie.",
+    "source": "feeds = [iter([4, 8]), iter([4, 6])]\nheads = []\nfor feed in feeds:\n    heads.append(next(feed))\nwinner = min((heads[0], 0), (heads[1], 1))\nindex = winner[1]\nheads[index] = next(feeds[index])\nprint(index, heads)",
+    "question": "After consuming one tied value, which feed advanced and what are the new heads?",
+    "choices": [
+      "0 [8, 4]",
+      "1 [4, 6]",
+      "0 [8, 6]"
+    ],
+    "correct": 0,
+    "why": "The two candidates are (4, 0) and (4, 1). Feed 0 wins the tie and advances to 8. Feed 1 still offers its first 4.",
+    "experiment": "Change the second feed to [3, 6]. Identify the winner before tracing the next call."
+  },
+  "18": {
+    "concept": "Requeue at the back",
+    "intro": "A print queue removes jobs from the left. Putting a failed job on the right gives the other waiting jobs their turns.",
+    "source": "from collections import deque\nwaiting = deque([\"A\", \"B\", \"C\"])\nfailed = waiting.popleft()\nwaiting.append(failed)\nprinting = waiting.popleft()\nprint(printing, list(waiting))",
+    "question": "After A fails once, which job starts printing and which jobs still wait?",
+    "choices": [
+      "A ['B', 'C']",
+      "B ['C', 'A']",
+      "C ['A', 'B']"
+    ],
+    "correct": 1,
+    "why": "A moves from the front to the back, making the order B, C, A. Removing B to print leaves C ahead of A.",
+    "experiment": "Replace waiting.append(failed) with waiting.appendleft(failed). Check who gets the very next turn."
+  },
+  "19": {
+    "concept": "Normalize words before indexing",
+    "intro": "A search index can treat letter case as irrelevant. First extract consecutive runs of ASCII letters, then lowercase each run before counting unique words.",
+    "source": "import re\ntitle = \"Gate-4 GATE! Open\"\nwords = re.findall(r\"[A-Za-z]+\", title)\nunique = set()\nfor word in words:\n    unique.add(word.lower())\nprint(len(words), sorted(unique))",
+    "question": "What raw word count and sorted vocabulary print for this sign?",
+    "choices": [
+      "3 ['gate', 'open']",
+      "2 ['gate', 'open']",
+      "4 ['4', 'gate', 'open']"
+    ],
+    "correct": 0,
+    "why": "The three runs are Gate, GATE and Open. The digit is skipped. Lowercasing both versions of gate gives one set entry.",
+    "experiment": "Expand the pattern to [A-Za-z0-9]+. Check whether 4 becomes a searchable token."
+  },
+  "20": {
+    "concept": "Check exact types",
+    "intro": "A quantity rule can live in a small class. Python treats booleans as a subclass of int, so an exact type check matters for counts.",
+    "source": "class BoxRule:\n    def accepts(self, count):\n        return type(count) is int and count > 0\n\nrule = BoxRule()\nchecks = []\nfor item in [True, 1, 0]:\n    checks.append(rule.accepts(item))\nprint(checks)",
+    "question": "Which results print for True, 1 and 0 in order?",
+    "choices": [
+      "[True, True, False]",
+      "[False, True, True]",
+      "[False, True, False]"
+    ],
+    "correct": 2,
+    "why": "True has type bool and fails the first test. The integer 1 passes both tests. Zero is an integer but fails the positive count rule.",
+    "experiment": "Replace type(count) is int with isinstance(count, int). Watch the result for True."
+  },
+  "21": {
+    "concept": "Stop at the first gap",
+    "intro": "A printer can bind only the pages that form an uninterrupted sequence. A page that finishes early waits until all earlier pages are ready.",
+    "source": "ready = {4, 5, 7}\nbound = 3\nfor page in range(4, 8):\n    if page not in ready:\n        break\n    bound = page\nprint(bound, max(ready))",
+    "question": "Which last bound page and highest ready page print?",
+    "choices": [
+      "7 7",
+      "5 7",
+      "6 7"
+    ],
+    "correct": 1,
+    "why": "Pages 4 and 5 extend the bound section. The loop stops at missing page 6, so page 7 is ready but still loose.",
+    "experiment": "Add 6 to the ready set. Watch the last two iterations before the result prints."
+  },
+  "22": {
+    "concept": "Expire old admissions",
+    "intro": "A venue tracks the arrival times of visitors admitted recently. A deque keeps them in time order, making the oldest admission easy to remove.",
+    "source": "from collections import deque\nadmitted = deque([2, 4, 8])\nnow = 9\nspan = 5\nwhile admitted and admitted[0] <= now - span:\n    admitted.popleft()\nhas_room = len(admitted) < 2\nprint(list(admitted), has_room)",
+    "question": "Which arrivals count toward the two-visitor limit, and is space available?",
+    "choices": [
+      "[4, 8] False",
+      "[8] True",
+      "[2, 4, 8] False"
+    ],
+    "correct": 1,
+    "why": "The cutoff is 4. Arrival 2 expires first, then 4 expires at the boundary. Only 8 remains, so the next admission would fit.",
+    "experiment": "Set now to 8. Watch the cutoff move back one second and check the room flag."
+  },
+  "23": {
+    "concept": "Refresh recency on a read",
+    "intro": "An OrderedDict can represent a shelf with the least recently opened book at the left. A read must explicitly move a book to refresh its position.",
+    "source": "from collections import OrderedDict\nshelf = OrderedDict([(\"Red\", 1), (\"Blue\", 2)])\nopened = shelf[\"Red\"]\nshelf.move_to_end(\"Red\")\nshelf[\"Gold\"] = 3\nremoved, page = shelf.popitem(last=False)\nprint(removed, list(shelf))",
+    "question": "Which book leaves first, and which titles remain from oldest to newest?",
+    "choices": [
+      "Blue ['Red', 'Gold']",
+      "Red ['Blue', 'Gold']",
+      "Gold ['Blue', 'Red']"
+    ],
+    "correct": 0,
+    "why": "Opening Red moves it behind Blue. Gold then joins at the end. Removing the first item evicts Blue and preserves Red and Gold.",
+    "experiment": "Delete the move_to_end line. Check whether reading Red alone changes its position."
+  },
+  "24": {
+    "concept": "Expand a single graph layer",
+    "intro": "A delivery van starts at a depot. Mark each stop when it is first discovered so two roads to the same stop cannot add it twice.",
+    "source": "roads = [\"Park\", \"Pier\", \"Park\", \"Depot\"]\nseen = {\"Depot\"}\nnext_stops = []\nfor stop in roads:\n    if stop not in seen:\n        seen.add(stop)\n        next_stops.append(stop)\nprint(next_stops)",
+    "question": "Which first-hop stops print in discovery order?",
+    "choices": [
+      "['Park', 'Pier', 'Park']",
+      "['Park', 'Pier', 'Depot']",
+      "['Park', 'Pier']"
+    ],
+    "correct": 2,
+    "why": "Park and Pier enter the list once each. The second road to Park finds it in seen, and the return road points to Depot, which was present at the start.",
+    "experiment": "Start with seen = set(). Check whether the return road now adds the starting depot."
+  },
+  "25": {
+    "concept": "Unlock dependent tasks",
+    "intro": "A task becomes eligible when its number of unfinished prerequisites reaches zero. Once several tasks are ready, a tie-break rule determines which one runs first.",
+    "source": "remaining = {\"mix\": 1, \"bake\": 2, \"label\": 1}\nready = []\nfor task in [\"mix\", \"bake\", \"label\"]:\n    remaining[task] -= 1\n    if remaining[task] == 0:\n        ready.append(task)\nprint(min(ready), remaining[\"bake\"])",
+    "question": "After one prerequisite finishes, what is the alphabetically first ready task and how many prerequisites does bake still need?",
+    "choices": [
+      "mix 1",
+      "bake 0",
+      "label 1"
+    ],
+    "correct": 2,
+    "why": "Mix and label both reach zero. The string label comes before mix alphabetically even though mix was examined first. Bake drops from 2 to 1.",
+    "experiment": "Change the starting count for bake from 2 to 1. Predict whether the first ready task changes."
+  },
+  "26": {
+    "concept": "Compare taking and skipping",
+    "intro": "A single studio can accept overlapping bookings only by choosing among them. A stored best value for each earlier prefix lets you compare one new booking against skipping it.",
+    "source": "def best_with_offer(best, compatible, fee):\n    skip = best[-1]\n    take = best[compatible] + fee\n    return max(skip, take)\n\nbest_so_far = [0, 4, 9]\nfits_after = 1\nprint(best_with_offer(best_so_far, fits_after, 6))",
+    "question": "What best fee prints when the new booking fits after only the first earlier booking?",
+    "choices": [
+      "15",
+      "10",
+      "9"
+    ],
+    "correct": 1,
+    "why": "Skipping the offer keeps 9. Taking it permits the earlier prefix worth 4, giving 4 + 6 = 10. Combining the full 9 with 6 would double-book the studio.",
+    "experiment": "Change the offer fee from 6 to 3. Compare take and skip in the function frame."
+  },
+  "27": {
+    "concept": "Drop dominated candidates",
+    "intro": "For a rolling peak, a newer reading replaces older readings that are no larger. The newer reading also survives longer as the window moves.",
+    "source": "from collections import deque\ncandidates = deque([12, 8, 5])\nincoming = 9\nwhile candidates and candidates[-1] <= incoming:\n    candidates.pop()\ncandidates.append(incoming)\nprint(list(candidates))",
+    "question": "Which peak candidates survive after 9 arrives?",
+    "choices": [
+      "[12, 9]",
+      "[12, 8, 9]",
+      "[9]"
+    ],
+    "correct": 0,
+    "why": "The 9 removes 5 and then 8 from the right. It cannot displace 12. This step handles priority only. Add indices in the full problem so old readings can also expire.",
+    "experiment": "Set incoming to 12. Check what happens to an older, equally high reading."
+  },
+  "28": {
+    "concept": "Count missing occurrences",
+    "intro": "A packing list can require two of the same item. A negative remaining count represents extras, while only positive counts contribute to what is missing.",
+    "source": "need = {\"cup\": 2, \"lid\": 1}\npacked = [\"cup\", \"lid\", \"lid\"]\nfor item in packed:\n    need[item] -= 1\nmissing = 0\nfor count in need.values():\n    missing += max(0, count)\nprint(need[\"lid\"], missing)",
+    "question": "What remaining lid count and total missing quantity print?",
+    "choices": [
+      "-1 1",
+      "-1 0",
+      "0 1"
+    ],
+    "correct": 0,
+    "why": "The extra lid drives its count to −1. A second cup is still needed, and adding only positive counts prevents the spare lid from canceling that shortage.",
+    "experiment": "Add a second cup to packed. Check whether the surplus lid still affects the missing quantity."
+  },
+  "29": {
+    "concept": "Wait for the slowest parent",
+    "intro": "Two kitchen tasks can run in parallel, but plating needs both to finish. The last prerequisite to finish determines when the next task starts.",
+    "source": "def finish(start, duration):\n    return start + duration\n\nrice = finish(0, 8)\nsauce = finish(3, 7)\nplate_start = max(rice, sauce)\nserved = finish(plate_start, 2)\nprint(plate_start, served)",
+    "question": "Which two minutes print for the start of plating and the finished meal?",
+    "choices": [
+      "8 10",
+      "15 17",
+      "10 12"
+    ],
+    "correct": 2,
+    "why": "Rice finishes at 8. Sauce starts at 3 and needs 7 minutes, so it finishes at 10. Plating begins at 10 and adds 2 minutes.",
+    "experiment": "Change the sauce start time to 0. Watch which parent now determines the start of plating."
+  },
+  "30": {
+    "concept": "Remember a rejected request",
+    "intro": "A repeated request ID refers to the first attempt. Recording its result keeps a retry from becoming a new decision after the balance changes.",
+    "source": "outcomes = {}\ncredits = 2\nfor request in [\"A\", \"A\"]:\n    if request not in outcomes:\n        outcomes[request] = credits >= 5\n    credits = 8\nprint(len(outcomes), outcomes[\"A\"])",
+    "question": "How many distinct decisions remain, and was request A accepted?",
+    "choices": [
+      "2 True",
+      "1 False",
+      "1 True"
+    ],
+    "correct": 1,
+    "why": "The first A finds only 2 credits and records False. Credits then rise to 8, but the next A already has an outcome. A separate request ID is needed for a fresh decision.",
+    "experiment": "Replace the second A with B. Check the size of outcomes and compare the two decisions in memory."
+  }
+}

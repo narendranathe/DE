@@ -4,6 +4,18 @@
 
 The 30-day track includes 60 runnable SQL and Python exercises, timed recall, low-level and high-level design, six mock interviews and a recovery project. Progress saves in your browser. Sign in through the companion to remember your last day and exercise, batch checkpoint changes and sync every five minutes.
 
+## Practice by running the examples
+
+Open [Python on Day 1](https://narendranathe.github.io/DE/sprint/?day=01&block=2&mode=learn) or [SQL on Day 1](https://narendranathe.github.io/DE/sprint/?day=01&block=1&mode=learn). Each of the 30 sessions offers three ways to practice.
+
+1. **Walkthrough** — Predict the result and check your reasoning. In Python, select **Trace code** and step forward or backward to follow variables, calls and output. In SQL, run the three queries in order. Compare **Result** with **Previous** or inspect a source table.
+2. **Scratchpad** — Copy an example, change an input and run it with ⌘/Ctrl + Enter. Use Escape then Tab to leave the editor. The browser loads the Python and SQLite runtime on demand, so the first run needs an internet connection.
+3. **Challenge** — Solve the interview problem independently. Try a different test input or preview a query before **Run checks**. A passing check saves a checkpoint. Walkthroughs and scratch runs never award one.
+
+The companion backs up challenge drafts and progress. Walkthrough edits, custom inputs and scratch code stay in this browser. Choose **Export progress** before signing out to keep a copy of those experiments. Use only practice data.
+
+After editing the sprint fixtures, run `python3 tools/build_walkthrough_data.py` to refresh the sample tables and calls, then `npm test`.
+
 ## 12-week AI + Data Engineering program
 
 A self-contained tracker for a 12-week AI + Data engineering program for interview prep.
