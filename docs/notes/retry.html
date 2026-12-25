@@ -1,0 +1,57 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>GitHub saved the file. The reply got lost. Should I write it again? · Narendranath Edara</title>
+<meta name="description" content="An experiment in retrying a two-service save with Python, Notion and a private GitHub repository."><meta property="og:title" content="GitHub saved the file. The reply got lost. Should I write it again?"><meta property="og:image" content="https://narendranathe.github.io/DE/notes/DE-Replay.png"><meta property="og:type" content="article"><meta property="og:description" content="An experiment in retrying a two-service save with Python, Notion and a private GitHub repository."><meta name="twitter:card" content="summary_large_image"><link rel="canonical" href="https://narendranathe.github.io/DE/notes/retry.html"><link rel="stylesheet" href="notes.css"></head>
+<body><header><strong>Daily Executor</strong><a href="../sprint/">Try the exercises →</a></header><main><section><div class="label">Engineering notes &nbsp; / &nbsp; 02</div><article class="body"><h1 id="github-saved-the-file-the-reply-got-lost-should-i-write-it-again">GitHub saved the file. The reply got lost. Should I write it again?</h1>
+<p><em>An experiment in retrying a two-service save with Python, Notion and a private GitHub repository.</em></p>
+<p>By <a href="https://github.com/narendranathe">Narendranath Edara</a></p>
+<p>I gave my interview practice app a score of 10 out of 12, saved a note and made GitHub lose the reply. On the second attempt, the most useful thing my code did was skip both writes.</p>
+<p><em>I used AI to help build the app and draft this article. The failure below was injected in an offline test with simulated providers. The reconciliation code is the same code my app runs.</em></p>
+<p>The project is <a href="https://narendranathe.github.io/DE/sprint/">a SQL and Python practice site</a>. I kept restarting interview prep, so I wanted to open the site tomorrow and find my half-written solution. I also wanted to change a score in Notion and have the website pick it up.</p>
+<p>That sounded like a Save button. Then I had to decide how the app would tell the difference between a write that failed and a write whose reply never arrived.</p>
+<h2 id="first-decide-what-a-save-means">First, decide what a save means</h2>
+<p>I wanted to keep a little history without putting my answers in the public repo that serves the site. I chose a second, private GitHub repository and a single versioned JSON snapshot.</p>
+<p>The browser stores drafts locally as I type. A checkpoint schedules a flush after 700 milliseconds of quiet. A manual save can send the batch immediately. While the page is paired and active, a five-minute timer picks up other changes. Checking for remote changes can result in zero commits.</p>
+<figure><img alt="A browser runs Python and SQLite in a worker. A separate local companion reconciles selected fields with Notion and a private GitHub repository." loading="lazy" src="DE-Architecture.png"><figcaption>Architecture diagram created with AI assistance from the <a href="https://github.com/narendranathe/DE/blob/39b7b496c4e31a2358c2add2b8142399ae12df1a/docs/sprint/sync.js">browser code</a> and <a href="https://github.com/narendranathe/DE/blob/39b7b496c4e31a2358c2add2b8142399ae12df1a/sync/engine.py">Python sync engine</a>.</figcaption></figure>
+<p>For personal sync I run a small Python companion on my laptop. It gives the browser a revocable device grant and keeps the provider credentials on my machine. The grant is still accessible to scripts on that browser origin, a trade-off I’m willing to make on my own profile. If the companion stops, unsent changes stay in that browser. Clearing its storage before syncing could lose them.</p>
+<p>The important bit is who gets to answer each question.</p>
+<ul>
+<li><strong>What score did I give myself?</strong> Read Notion. It owns ten fields per day, including scores and four task checks.</li>
+<li><strong>What did I write in the editor?</strong> Read the private snapshot for the backed-up challenge draft. The browser may have a newer unsent edit.</li>
+<li><strong>What did I try in the scratchpad?</strong> That’s deliberately local. The sync engine never sees the scratch code.</li>
+</ul>
+<p>The private snapshot also contains the shared fields. It’s useful history, but using a stale copy of a score to overwrite a newer Notion edit would defeat the point.</p>
+<h2 id="send-the-assumption-along-with-the-edit">Send the assumption along with the edit</h2>
+<p>Here’s the score portion of the Day 7 test, with the note omitted for clarity.</p>
+<pre class="json"><code>{&quot;day&quot;:&quot;07&quot;,&quot;key&quot;:&quot;mockScore&quot;,&quot;base&quot;:null,&quot;value&quot;:10}</code></pre>
+<p>That <code>base</code> is the last value the browser knew. It makes three cases distinguishable.</p>
+<ol type="1">
+<li>The score is still empty. Apply 10.</li>
+<li>The score is already 10. The intended state is present. Skip the write.</li>
+<li>The score is now 8. Somebody made a different decision. Return a conflict.</li>
+</ol>
+<p>Order matters. A retry of a successful write has a stale base. Compare the base first and I’ll ask the user to resolve a conflict with their own save.</p>
+<p>Here’s the part of the <a href="https://github.com/narendranathe/DE/blob/39b7b496c4e31a2358c2add2b8142399ae12df1a/sync/engine.py#L96-L123">merge loop</a> I’d want to see in a code review, simplified for a score.</p>
+<pre class="python"><code>if current == proposed:
+    continue
+if current != base:
+    conflicts.append((day, key))
+    continue
+merged[day][key] = proposed</code></pre>
+<p>A known conflict stops that batch before writes begin. The browser can subsequently send unrelated edits on their own and asks me to choose which conflicting version to keep. The one exception is the resume pointer. If I navigate to Day 8, I don’t need a discussion about whether I was previously on Day 7.</p>
+<h2 id="pull-the-plug-at-the-awkward-moment">Pull the plug at the awkward moment</h2>
+<p>The test sets the mock score to 10 and the private recall note to <code>practice</code>. I let the fake GitHub adapter save the snapshot. Only then does it raise an error.</p>
+<pre class="python"><code>def save_and_disconnect(*args):
+    self.save(*args)
+    raise start.GitHubError(&quot;Lost response&quot;)</code></pre>
+<p>The caller sees a failure. The two providers have the values I wanted.</p>
+<figure><video aria-label="A test replay records two reads of each provider, one Notion update and one GitHub save in total." playsinline controls poster="DE-Replay.png" preload="none" src="DE-Replay.mp4"></video><a href="DE-Replay.png">View still image</a><figcaption>AI-assisted visualization of the <a href="https://github.com/narendranathe/DE/blob/39b7b496c4e31a2358c2add2b8142399ae12df1a/sync/test_engine.py#L209-L222">offline test</a>. Counts are calls to test adapters, not production HTTP metrics.</figcaption></figure>
+<p>I instrumented that path and replayed the same edits. Across both attempts the engine read each store twice. It called the Notion writer once and saved one GitHub snapshot. The retry returned an empty conflict list and no new commit.</p>
+<p>Try it from a checkout of the <a href="https://github.com/narendranathe/DE/tree/39b7b496c4e31a2358c2add2b8142399ae12df1a">tested revision</a>. This test uses the Python standard library and needs no credentials.</p>
+<pre class="bash"><code>python3 -B -m unittest -v sync.test_engine.TestEngine.test_retry_when_github_saved_but_response_was_lost</code></pre>
+<p>I also ran the <a href="https://github.com/narendranathe/DE/blob/39b7b496c4e31a2358c2add2b8142399ae12df1a/sync/test_engine.py#L197-L207">opposite failure</a>. Notion accepted the change and GitHub failed <strong>before</strong> it saved. On retry, the Notion value already matched, but GitHub still needed a snapshot. Same retry path, different work.</p>
+<h2 id="where-id-expect-this-to-break">Where I’d expect this to break</h2>
+<p>There’s no transaction spanning Notion and GitHub. The companion checks the intended Notion changes again before it sends patches, then uses the previous GitHub file SHA when replacing the snapshot. A Notion edit can still land between the check and the patch. A lock inside one Python process can’t coordinate two laptops.</p>
+<p>There’s also a more interesting limitation. Suppose I score 8, reconsider, and enter 10. Somebody else changes it to 7 and then back to 8 before I sync. My comparison sees the 8 it expected. That history has disappeared as far as the merge is concerned.</p>
+<p>For my own workbook I’m comfortable with that. I care about the score I want to see tomorrow. If these were approvals on a payment, the current value alone couldn’t tell me who approved what.</p>
+<p>That’s the design question I’d like to put to other engineers. <strong>What’s the first requirement that would make you give up this snapshot and store an explicit history of edits?</strong> Two people reviewing the same answer? An audit requirement? Something I’ve missed even for a single user?</p>
+<p><a href="https://narendranathe.github.io/DE/sprint/?day=01&amp;block=1&amp;mode=learn">Run the exercises</a> · <a href="https://github.com/narendranathe/DE/blob/39b7b496c4e31a2358c2add2b8142399ae12df1a/sync/test_engine.py#L181-L231">Inspect the recovery tests</a> · <a href="https://github.com/narendranathe/DE/blob/39b7b496c4e31a2358c2add2b8142399ae12df1a/sync/github_store.py#L143-L165">Review the GitHub write</a></p>
+</article><p class="next">Read next &nbsp; <a href="./">I broke my SQL answer. Should the check mark disappear?</a></p></section><footer><a href="https://github.com/narendranathe/DE">Project source</a> · <a href="https://narendranathe.github.io/">Narendranath Edara</a></footer></main></body></html>

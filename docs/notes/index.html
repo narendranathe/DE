@@ -1,0 +1,61 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>I broke my SQL answer. Should the check mark disappear? · Narendranath Edara</title>
+<meta name="description" content="How I built a practice tool that lets me mess up a working solution and still pick up where I left off."><meta property="og:title" content="I broke my SQL answer. Should the check mark disappear?"><meta property="og:image" content="https://narendranathe.github.io/DE/notes/DE-Cover.png"><meta property="og:type" content="article"><meta property="og:description" content="How I built a practice tool that lets me mess up a working solution and still pick up where I left off."><meta name="twitter:card" content="summary_large_image"><link rel="canonical" href="https://narendranathe.github.io/DE/notes/"><link rel="stylesheet" href="notes.css"></head>
+<body><header><strong>Daily Executor</strong><a href="../sprint/">Try the exercises →</a></header><main><section><div class="label">Engineering notes &nbsp; / &nbsp; 01</div><article class="body"><h1 id="i-broke-my-sql-answer-should-the-check-mark-disappear">I broke my SQL answer. Should the check mark disappear?</h1>
+<p><em>How I built a practice tool that lets me mess up a working solution and still pick up where I left off.</em></p>
+<p>By <a href="https://github.com/narendranathe">Narendranath Edara</a></p>
+<p>I keep restarting SQL and Python prep. At this point I’m very good at Day 1.</p>
+<p>Here’s the part that bothers me. Show me a query with a <code>LEFT JOIN</code> and ask why the filter belongs in the <code>ON</code> clause. I can give you the interview answer. Change the question slightly and ask me to draw the exact rows that come out of the join. Now I have to slow down.</p>
+<p>That’s the part I wanted to practice. Especially now that I can ask a coding agent for a perfectly reasonable-looking query in a few seconds. If someone across the table asks me which customer disappeared from the report, I’m the one who has to explain it.</p>
+<p>So I built <a href="https://narendranathe.github.io/DE/sprint/">Daily Executor</a>, a 30-day interview workbook that runs SQL and Python in the browser. I used a coding agent to help build it. One of the most interesting tests we ended up with takes a passing SQL answer, deletes the whole thing and types <code>SELECT 1</code>.</p>
+<p>The green result disappears. The box stays checked.</p>
+<p>I’m still deciding whether that’s the right call.</p>
+<h2 id="a-cinema-with-no-ticket-sales">A cinema with no ticket sales</h2>
+<p>Try this <a href="https://narendranathe.github.io/DE/sprint/?day=01&amp;block=1&amp;mode=learn">first SQL walkthrough</a>. There are four cinemas. Cinema 2 has a refund and no paid tickets. Cinema 3 has no tickets at all.</p>
+<p>The business question is simple enough. If I’m running these cinemas, I want to see the ones that sold nothing, too.</p>
+<p>For a minute, forget about total revenue. What are these three counts going to be for cinema 2?</p>
+<pre class="sql"><code>SELECT c.id,
+       COUNT(*)       AS rows_seen,
+       COUNT(t.id)    AS tickets,
+       COUNT(t.cents) AS prices
+FROM cinemas c
+LEFT JOIN tickets t
+  ON c.id = t.cinema AND t.status = &#39;paid&#39;
+WHERE c.id IN (2, 3)
+GROUP BY c.id
+ORDER BY c.id</code></pre>
+<p>If you said zero for all three, draw the row that survived the join.</p>
+<p>Both cinemas get one row. The columns on the ticket side are null. So both return <strong>1, 0, 0</strong>. One row, zero paid tickets, zero recorded prices.</p>
+<p>Now change the pair to <code>(1, 3)</code>. Cinema 1 has two paid tickets, but one has a missing price. That row reads <strong>2, 2, 1</strong>. If I used <code>COUNT(t.cents)</code> to report paid attendance, I’d lose a customer because I didn’t have a price.</p>
+<figure><video aria-label="The SQL walkthrough compares the joined row count with ticket IDs and recorded prices." playsinline controls poster="DE-SQL-Counts.png" preload="none" src="DE-SQL-Counts.mp4"></video><a href="DE-SQL-Counts.png">View still image</a><figcaption>In the third query, change one cinema ID and compare Result with Previous. The ticket rows tell you why the counts differ.</figcaption></figure>
+<p>That last change is the whole reason I wanted an editor next to the explanation. I can get the original question right by remembering a rule. I have to understand the data to explain the second result.</p>
+<h2 id="the-thing-i-wanted-from-python-tutor">The thing I wanted from Python Tutor</h2>
+<p>What I liked about <a href="https://pythontutor.com/">Python Tutor</a> was being able to stop and ask, “What’s in that variable right now?”</p>
+<p>In <a href="https://narendranathe.github.io/DE/sprint/?day=01&amp;block=2&amp;mode=learn">my Python example</a>, Mia scans her badge, Leo scans his, then Mia comes back.</p>
+<pre class="python"><code>seen = set()
+for badge in [&quot;Mia&quot;, &quot;Leo&quot;, &quot;Mia&quot;]:
+    print(badge in seen)
+    seen.add(badge)</code></pre>
+<p>Swap the two lines inside the loop. Before running it, tell me which scan changes.</p>
+<p>The first two do. After you insert a badge, asking whether it’s in the set tells you almost nothing. You just put it there.</p>
+<figure><video aria-label="A paused Python trace shows the current line, the set of scanned badges and the list of repeat flags." playsinline controls poster="DE-Python-Trace.png" preload="none" src="DE-Python-Trace.mp4"></video><a href="DE-Python-Trace.png">View still image</a><figcaption>The app collects the flags in a list so you can watch it grow. Step back to the second scan and look at the set before the insertion.</figcaption></figure>
+<p>I built three separate places to type. In <strong>Walkthrough</strong>, I can change the example. In <strong>Scratchpad</strong>, I can try something ridiculous. In <strong>Challenge</strong>, I have to write the solution myself. That separation matters to me because I want to keep a half-written answer while I go back and experiment.</p>
+<h2 id="how-much-infrastructure-does-one-person-need">How much infrastructure does one person need?</h2>
+<p>My first constraint was that somebody reading this should be able to try the exercise before deciding whether it’s worth their time. Open the link. Run a query. No account.</p>
+<p>GitHub Pages serves the site. For each attempt the browser starts a fresh Web Worker and loads Pyodide, which runs Python through WebAssembly. SQL uses Python’s SQLite module against a new in-memory database. Each run starts with the same sample rows. The first one needs an internet connection to fetch the runtime. I’m trading some startup time for a clean slate. I wouldn’t use a worker as a security boundary for untrusted code.</p>
+<p>In Python, I record execution events and a bounded set of variable snapshots. When you press Back, you’re looking at one of those snapshots. Nothing runs in reverse. If the program is still running when you change the code, that old result must never certify your new draft.</p>
+<figure><img alt="The editor talks to a disposable worker in the browser. Optional sync goes through a Python companion on the same machine to Notion and private GitHub." loading="lazy" src="DE-Architecture.png"><figcaption>Running a query works on its own. My personal setup adds the lower half of this diagram.</figcaption></figure>
+<p>I wanted my own answers backed up and my progress visible in Notion. That’s where I accepted a bit of inconvenience. I run a small Python process on my Mac. It holds the GitHub and Notion credentials. The paired browser gets a revocable device token. If the process stops, I can keep writing, but the changes wait in that browser.</p>
+<p>Notion owns ten shared fields per day, including the task checks and scores. A separate private GitHub repo keeps a snapshot with those fields plus my answers, notes and last location. Edits to walkthroughs and scratch code stay local. I like having somewhere to be wrong in peace.</p>
+<h2 id="back-to-that-check-mark">Back to that check mark</h2>
+<p>When I finish a problem, the next thing I want to do is break it. Move a filter. Change the order of two lines. Take out a condition and find the smallest input where it matters.</p>
+<p>If every edit undoes the milestone, I’ve made experimenting cost me progress. If the green result stays visible, I’m telling myself a lie about the code on the screen.</p>
+<p>So I split the two claims. The checkbox means I reached a checkpoint. It’s also editable by hand. The test result belongs to the draft I just ran. Changing the draft clears that result.</p>
+<p>That distinction exposed a real bug. When I passed a revised solution, the box was already checked. The editor had already stored the new code locally. Both values looked unchanged to the save logic, so the revised answer could sit in the queue until the five-minute sync.</p>
+<p>The fix was to check for pending work. If the answer is still waiting to be sent, a successful check should schedule a save even when the value in the editor hasn’t changed again. There’s now a <a href="https://github.com/narendranathe/DE/blob/39b7b496c4e31a2358c2add2b8142399ae12df1a/tests/e2e/sprint.e2e.js#L391-L405">browser test for that exact sequence</a>.</p>
+<h2 id="the-part-id-like-another-engineer-to-pick-apart">The part I’d like another engineer to pick apart</h2>
+<p>There’s still a hole in the story. If I edit my answer after it passes and a later sync backs up the edit, I have a checkpoint and a newer draft. The current record doesn’t explicitly point back to the version that passed.</p>
+<p>I could save a separate copy of the last passing answer. Or I could keep the checkbox as a loose study habit and ask myself to solve it again tomorrow. Those two choices teach slightly different things.</p>
+<p><strong>If you opened this a week later, what would you want “done” to mean?</strong> I’d especially like to hear from people who have built training tools, code review systems or anything where a sign-off can outlive the thing that was signed off.</p>
+<p><a href="https://narendranathe.github.io/DE/sprint/?day=01&amp;block=1&amp;mode=learn">Try SQL</a> · <a href="https://narendranathe.github.io/DE/sprint/?day=01&amp;block=2&amp;mode=learn">Step through Python</a> · <a href="https://github.com/narendranathe/DE">Read the code</a></p>
+<p><em>I used AI to help implement the project and draft this article. The examples come from the running exercises and the linked tests.</em></p>
+</article><p class="next">Read next &nbsp; <a href="retry.html">GitHub saved the file. The reply got lost. Should I write it again?</a></p></section><footer><a href="https://github.com/narendranathe/DE">Project source</a> · <a href="https://narendranathe.github.io/">Narendranath Edara</a></footer></main></body></html>
