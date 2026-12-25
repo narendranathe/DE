@@ -2,6 +2,7 @@
 'use strict';
 const $ = id=>document.getElementById(id);
 const sync=window.PracticeSync;
+await sync.ready;
 const make=(tag,text,cls)=>{
   const el=document.createElement(tag);
   if(text!==undefined)el.textContent=text;
@@ -25,11 +26,19 @@ try{
   $('panel').textContent='Open the published site or run python3 sync/start.py --local in the DE folder, then reload.';
   return;
 }
-let cursor=Number(new URLSearchParams(location.search).get('day'))-1;
+const params=new URLSearchParams(location.search);
+let cursor=Number(params.get('day'))-1;
 const explicitDay=!!lessons[cursor];
 const openDay=()=>{const i=lessons.findIndex(l=>sync.get(l.day,'progress')!=='Done');return i<0?29:i};
-if(!explicitDay)cursor=openDay();
 let block=0,filter='all',touched=explicitDay,firstLoad=true,run=0,end=0,left=0,toastTimer;
+function resume(){
+  const saved=/^(0[1-9]|[12]\d|30):([0-5])$/.exec(sync.get('resume','location')||'');
+  if(!explicitDay)cursor=saved?Number(saved[1])-1:openDay();
+  block=saved&&cursor===Number(saved[1])-1?Number(saved[2]):0;
+  if(explicitDay&&/^[0-5]$/.test(params.get('block')||''))block=Number(params.get('block'));
+}
+resume();
+function remember(){sync.set('resume','location',lessons[cursor].day+':'+block)}
 const lesson=()=>lessons[cursor],get=k=>sync.get(lesson().day,k);
 function toast(text){
   $('toast').textContent=text;$('toast').hidden=false;
@@ -37,6 +46,7 @@ function toast(text){
 }
 function edit(key,value,checkpoint=false){
   touched=true;
+  remember();
   if(key!=='progress'&&key!=='planned'&&get('progress')==='Ready')sync.set(lesson().day,'progress','In progress');
   sync.set(lesson().day,key,value,checkpoint);
   paint();
@@ -44,7 +54,8 @@ function edit(key,value,checkpoint=false){
 function select(i,b=0){
   if(!lessons[i]||b<0||b>5)return;
   touched=true;cursor=i;block=b;
-  history.replaceState(null,'','?day='+lesson().day);
+  remember();
+  history.replaceState(null,'','?day='+lesson().day+'&block='+block);
   render();window.scrollTo(0,0);
 }
 function rail(){
@@ -84,7 +95,10 @@ function paint(){
 function showStatus(){
   const info=sync.summary();
   $('dot').dataset.mode=info.mode;
+  $('account').textContent=info.login?'@'+info.login:'Sign in';
   $('status').textContent=info.message;
+  $('signedAs').textContent=info.login?'Signed in as @'+info.login:'Sign in on this device';
+  $('trust').hidden=!info.login;
   $('pending').textContent=info.pending?(info.pending+' pending '+(info.pending===1?'change':'changes')):(info.paired?'Auto-sync every 5 min':'Local saves on');
   $('syncInfo').textContent=info.message+(info.paired&&info.lastCommit?' · Latest commit '+info.lastCommit.slice(0,8):'');
   $('disconnect').hidden=$('now').hidden=!info.paired;
@@ -129,7 +143,7 @@ function title(t){
   const bar=make('div',undefined,'flex top');
   const timer=make('div',undefined,'timer'),clock=make('span');clock.id='time';
   const start=button('Start',()=>{
-    touched=true;
+    touched=true;remember();
     if(end)end=0;
     else {if(!left)left=durations[block]*60;end=Date.now()+1000*left}
     start.textContent=end?'Pause':'Resume';timerTick();
@@ -152,7 +166,7 @@ function coding(kind){
   const stop=button('Stop',()=>window.SprintRunner.stop());stop.hidden=true;
   const start=button('Run checks',async()=>{
     const id=++run,src=text.value;
-    touched=true;
+    touched=true;remember();
     output.className='result';start.disabled=true;stop.hidden=false;
     const verdict=await window.SprintRunner.run(kind,ex,src,show);
     if(id!==run)return;
@@ -246,10 +260,10 @@ $('filters').onclick=e=>{
 };
 $('connect').onclick=()=>{$('setup').open=!sync.summary().paired;$('settings').showModal()};
 $('dismiss').onclick=()=>$('settings').close();
-$('disconnect').onclick=()=>{sync.disconnect();$('settings').close()};
+$('disconnect').onclick=async()=>{await sync.disconnect();$('settings').close()};
 $('now').onclick=$('save').onclick=async()=>{
   await sync.flush('manual');
-  const s=sync.summary();toast(s.paired?s.message:'Saved locally. Open Progress & sync to connect.');
+  const s=sync.summary();toast(s.paired||s.mode==='error'?s.message:'Saved here. Keep a paired tab open to sync.');
 };
 $('export').onclick=()=>{
   const link=make('a');link.download='interview-progress.json';
@@ -257,7 +271,7 @@ $('export').onclick=()=>{
 };
 window.addEventListener('practice:status',showStatus);
 window.addEventListener('practice:refresh',()=>{
-  if(firstLoad&&!touched){cursor=openDay();render()}
+  if(firstLoad&&!touched){resume();render()}
   firstLoad=false;
   panel.querySelectorAll('[data-key]').forEach(el=>{
     const k=el.dataset.key;

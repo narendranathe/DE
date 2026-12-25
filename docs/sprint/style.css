@@ -68,3 +68,7 @@ dialog .flex{justify-content:space-between}dialog::backdrop{background:#09282870
 @media(max-width:930px){main{grid-template-columns:200px minmax(0,1fr);gap:20px;padding:22px}.tabs{gap:15px}.tabs small{display:none}.summary{gap:9px}#panel .top{flex-wrap:wrap}.classic{display:none}}
 @media(max-width:740px){aside{display:none}main{display:block;padding:16px}.head{padding:12px 16px;flex-wrap:wrap;gap:8px}.brand{font-size:18px}.brand svg{width:29px;height:29px}.classic{display:block;margin-left:auto}.actions{width:100%;justify-content:space-between;gap:4px}#connect{padding:0;font-size:12px}.actions .primary{flex-shrink:0}.mobile{display:block!important;margin:0 auto 0 0}.mobile select{width:43vw;padding:6px;font-size:14px}.toolbar{gap:6px}.toolbar .label{display:none}#notion{font-size:12px;max-width:73px}#topic{margin-top:20px}.summary{font-size:12px}.summary select{font-size:13px;margin:0}.tabs{gap:16px;margin-top:13px}#panel{margin-top:14px}.foot{flex-wrap:wrap;gap:9px}.foot small{order:3;width:100%}.grid{grid-template-columns:1fr}#panel .prompt{font-size:16px}textarea,.editor,input{font-size:16px}button{padding:8px 10px}pre{padding:10px}.session{font-size:12px}}
 @media(prefers-reduced-motion:no-preference){button{transition:background-color .12s}}
+#account,#status{display:block;overflow-wrap:anywhere}
+#account{font-size:14px;color:var(--forest)}
+#status{font-size:12px;font-weight:400}
+@media(max-width:480px){#connect{max-width:45vw}.head .actions{gap:8px}}

@@ -8,7 +8,7 @@
   var PY_VER = '314.0.7', DUCK_VER = '1.32.0';
   var PY_BASE = 'https://cdn.jsdelivr.net/pyodide/v' + PY_VER + '/full/';
   var DUCK_ESM = 'https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@' + DUCK_VER + '/+esm';
-  var KEY = 'daily-executor.playground';
+  var KEY = window.PracticeSync ? window.PracticeSync.classicKey('playground') : 'daily-executor.playground';
   var ROW_CAP = 500;
 
   var $ = function (id) { return document.getElementById(id); };

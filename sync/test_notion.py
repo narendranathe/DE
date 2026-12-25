@@ -76,7 +76,10 @@ class FakeAPI:
             self.result = {"message": "sensitive server details"}
             return
         if method == "POST":
-            assert path == f"/v1/data_sources/{uid(99)}/query"
+            assert url.path == f"/v1/data_sources/{uid(99)}/query"
+            assert parse_qs(url.query) == {"filter_properties": [
+                "title", "Progress", "Cold score", "Mock score", "Miss", "Retry", "Planned"
+            ]}
             self.paginate(self.pages, data.get("start_cursor"), 15)
         elif method == "GET":
             pid = url.path.split("/")[3]

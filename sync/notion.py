@@ -180,7 +180,11 @@ class Notion:
         pages = {}
         links = {}
         try:
-            for page in self._list(f"data_sources/{self._source}/query", "POST"):
+            # List queries default to title only as of 2026-12-01. Send each
+            # needed property as its own query parameter, including on retries.
+            fields = ["title", *(name for name, _ in PROPERTIES.values())]
+            query = urlencode({"filter_properties": fields}, doseq=True)
+            for page in self._list(f"data_sources/{self._source}/query?{query}", "POST"):
                 pid = _id(page, "page", self._source)
                 props = page["properties"]
                 match = re.fullmatch(r"Day (\d{2})\s+·\s+.+", _text(props["Session"]["title"]))

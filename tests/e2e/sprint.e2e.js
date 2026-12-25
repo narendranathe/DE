@@ -12,6 +12,7 @@ const root = path.join(__dirname, '../..');
 const cdn = 'https://cdn.jsdelivr.net/pyodide/v' + require('../../package.json').devDependencies.pyodide + '/full/';
 const api = 'http://127.0.0.1:8765/api/sync';
 const pair = 'x'.repeat(43);
+const device = 'd'.repeat(43);
 const mime = {
   '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript',
   '.json': 'application/json', '.wasm': 'application/wasm', '.zip': 'application/zip',
@@ -35,11 +36,11 @@ async function serve(t) {
 
 // Match the companion's all-or-nothing comparison of submitted base values.
 function companion() {
-  const rows = { '01': { progress: 'Ready', recallNotes: '', sqlDone: false, sqlCode: '' },
+  const rows = { resume: { location: null }, '01': { progress: 'Ready', recallNotes: '', sqlDone: false, sqlCode: '' },
     '02': { progress: 'Ready', recallNotes: '', designDone: false, designNotes: '' } };
   const calls = [];
   return {
-    rows, calls, offline: false,
+    rows, calls, offline: false, issued: false, loggedOut: false,
     reply(request) {
       const batch = request.postDataJSON();
       calls.push(batch);
@@ -47,12 +48,12 @@ function companion() {
       const conflicts = [];
       for (const { day, key, base, value } of batch.changes) {
         const current = rows[day][key];
-        if (current !== value && current !== base) conflicts.push([day, key]);
+        if (day !== 'resume' && current !== value && current !== base) conflicts.push([day, key]);
       }
       if (!conflicts.length) {
         for (const { day, key, value } of batch.changes) rows[day][key] = value;
       }
-      return { json: { rows, conflicts, links: {}, commit: conflicts.length ? null : '12345678' } };
+      return { json: { rows, conflicts, links: {}, commit: conflicts.length ? null : 'af00ca5e'.repeat(5) } };
     },
   };
 }
@@ -69,24 +70,34 @@ test('30-day sprint in an offline browser', { timeout: 180000 }, async t => {
   });
   t.after(() => browser.close());
 
-  async function open(sub, { paired = true, clock = false, remote = companion() } = {}) {
-    const page = await browser.newPage({ serviceWorkers: 'block' });
+  async function open(sub, { paired = true, clock = false, remote = companion(), query = '?day=01' } = {}) {
+    const context = await browser.newContext({ serviceWorkers: 'block' });
+    const page = await context.newPage();
     const errors = [];
     sub.after(async () => {
-      await page.close();
+      await context.close();
       assert.deepEqual(errors, []);
     });
     page.setDefaultTimeout(10000);
     page.on('pageerror', err => errors.push(err.message));
     if (clock) await page.clock.install();
-    await page.route('**/*', async route => {
+    await page.context().route('**/*', async route => {
       const request = route.request(), url = request.url();
       if (url.startsWith(origin + '/sprint/')) return route.continue();
-      if (url === api) {
+      if (url === api || url === api.replace('sync', 'session') || url === api.replace('sync', 'logout')) {
         const headers = { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'POST, OPTIONS',
           'Access-Control-Allow-Headers': 'Authorization, Content-Type' };
         if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-        if (request.method() === 'POST' && request.headers().authorization === 'Bearer ' + pair) {
+        const auth = request.headers().authorization;
+        if (url.endsWith('/session') && auth === 'Bearer ' + pair && !remote.issued) {
+          remote.issued = true;
+          return route.fulfill({ headers, json: {login: 'tester', account: '1-'+'e'.repeat(64), device} });
+        }
+        if (url.endsWith('/logout') && auth === 'Bearer ' + device) {
+          remote.loggedOut = true;
+          return route.fulfill({ headers, json: {signedOut:true} });
+        }
+        if (url === api && request.method() === 'POST' && auth === 'Bearer ' + device && !remote.loggedOut) {
           return route.fulfill({ headers, ...remote.reply(request) });
         }
       }
@@ -100,8 +111,8 @@ test('30-day sprint in an offline browser', { timeout: 180000 }, async t => {
       errors.push('Unexpected request ' + url);
       return route.abort();
     });
-    await page.goto(origin + '/sprint/?day=01' + (paired ? '#pair=' + pair : ''));
-    await field(page, 'recallNotes').waitFor();
+    await page.goto(origin + '/sprint/' + query + (paired ? '#pair=' + pair : ''));
+    await page.locator('#panel textarea').waitFor();
     if (paired) {
       await mode(page, 'ok');
       assert.equal(new URL(page.url()).hash, '');
@@ -124,6 +135,44 @@ test('30-day sprint in an offline browser', { timeout: 180000 }, async t => {
     assert.deepEqual(remote.calls, []);
   });
 
+  await t.test('a new tab remembers the signed-in user, day, block and draft until sign-out', async sub => {
+    const { page, remote } = await open(sub);
+    await page.click('#next');
+    await step(page, 'Design');
+    await field(page, 'designNotes').fill('Private design draft');
+    await page.click('#save');
+    await mode(page, 'ok');
+    const other = await page.context().newPage();
+    other.setDefaultTimeout(8000);
+    await other.goto(origin + '/sprint/');
+    await mode(other, 'ok');
+    assert.equal(await other.innerText('#account'), '@tester');
+    assert.equal(await other.locator('#jump').inputValue(), '1');
+    assert.equal(await field(other, 'designNotes').inputValue(), 'Private design draft');
+    await other.click('#connect');
+    await other.click('#disconnect');
+    for (const tab of [page, other]) {
+      await tab.waitForFunction(() => document.getElementById('account')?.textContent === 'Sign in'
+        && document.getElementById('dot')?.dataset.mode === 'local', null, { timeout: 8000 });
+      assert.equal(await tab.evaluate(() => localStorage.getItem('de.device.v2')), null);
+      assert.equal(await tab.evaluate(() => JSON.stringify(localStorage).includes('Private design draft')), false);
+    }
+    assert.equal(remote.loggedOut, true);
+    await other.close();
+  });
+
+  await t.test('a newly connected browser restores the remote location unless a day was requested', async sub => {
+    const remote = companion();
+    remote.rows.resume.location = '02:3';
+    remote.rows['02'].designNotes = 'Across devices';
+    const { page } = await open(sub, {remote, query:''});
+    assert.equal(await field(page, 'designNotes').inputValue(), 'Across devices');
+    await page.goto(origin + '/sprint/?day=01');
+    await mode(page, 'ok');
+    assert.equal(await page.locator('#jump').inputValue(), '0');
+    assert.equal(await field(page, 'recallNotes').inputValue(), '');
+  });
+
   await t.test('manual save batches both days and a checkbox checkpoints just the new edits', async sub => {
     const { page, remote } = await open(sub);
     await field(page, 'recallNotes').fill('First attempt');
@@ -134,6 +183,7 @@ test('30-day sprint in an offline browser', { timeout: 180000 }, async t => {
     await page.click('#save');
     await mode(page, 'ok');
     assert.deepEqual(remote.calls[1], { reason: 'manual', changes: [
+      { day: 'resume', key: 'location', base: null, value: '02:0' },
       { day: '01', key: 'progress', base: 'Ready', value: 'In progress' },
       { day: '01', key: 'recallNotes', base: '', value: 'Final attempt' },
       { day: '02', key: 'progress', base: 'Ready', value: 'In progress' },
@@ -145,6 +195,7 @@ test('30-day sprint in an offline browser', { timeout: 180000 }, async t => {
     await mode(page, 'ok');
     assert.equal(remote.calls.length, 3);
     assert.deepEqual(remote.calls[2], { reason: 'checkpoint', changes: [
+      { day: 'resume', key: 'location', base: '02:0', value: '02:3' },
       { day: '02', key: 'designNotes', base: '', value: 'One row per customer' },
       { day: '02', key: 'designDone', base: false, value: true },
     ] });
@@ -173,16 +224,17 @@ test('30-day sprint in an offline browser', { timeout: 180000 }, async t => {
     await page.click('#save');
     await mode(page, 'error');
     const edits = remote.calls.at(-1).changes;
-    assert.equal(edits.length, 2);
+    assert.equal(edits.length, 3);
     assert.equal(remote.rows['01'].recallNotes, '');
     await page.reload();
     await mode(page, 'error');
     assert.equal(await field(page, 'recallNotes').inputValue(), 'Keep this draft');
-    assert.match(await page.innerText('#pending'), /2 pending/);
+    assert.match(await page.innerText('#pending'), /3 pending/);
     remote.offline = false;
     await page.clock.fastForward(15001);
     await mode(page, 'ok');
-    assert.deepEqual(remote.calls.at(-1), { reason: 'retry', changes: edits });
+    assert.equal(remote.calls.at(-1).reason, 'retry');
+    assert.deepEqual(new Set(remote.calls.at(-1).changes), new Set(edits));
     assert.equal(remote.rows['01'].recallNotes, 'Keep this draft');
   });
 
@@ -200,7 +252,7 @@ test('30-day sprint in an offline browser', { timeout: 180000 }, async t => {
     await page.getByRole('button', { name: 'Use remote' }).click();
     await mode(page, 'ok');
     assert.equal(await note.inputValue(), 'Remote');
-    assert.deepEqual(remote.calls.at(-1).changes, []);
+    assert.equal(remote.rows['01'].recallNotes,'Remote');
     await note.fill('Keep this one');
     remote.rows['01'].recallNotes = 'Another remote edit';
     await page.click('#save');
@@ -225,6 +277,7 @@ test('30-day sprint in an offline browser', { timeout: 180000 }, async t => {
     assert.equal(await field(page, 'sqlDone').isChecked(), true);
     assert.equal(remote.calls.length, 2);
     assert.deepEqual(remote.calls[1], { reason: 'checkpoint', changes: [
+      { day: 'resume', key: 'location', base: null, value: '01:1' },
       { day: '01', key: 'progress', base: 'Ready', value: 'In progress' },
       { day: '01', key: 'sqlCode', base: '', value: query },
       { day: '01', key: 'sqlDone', base: false, value: true },
