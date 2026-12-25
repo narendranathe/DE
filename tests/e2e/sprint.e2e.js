@@ -22,7 +22,7 @@ async function serve(t) {
   const server = http.createServer((req, res) => {
     const url = req.url.split('?')[0];
     const name = url === '/sprint/' ? 'index.html' : url.slice('/sprint/'.length);
-    if (!url.startsWith('/sprint/') || !/^(index\.html|app\.js|style\.css|runner\.js|sync\.js|lessons\.json)$/.test(name)) {
+    if (!url.startsWith('/sprint/') || !/^(index\.html|app\.js|style\.css|runner\.js|sync\.js|lessons\.json|workshop\.js|workshop\.css|samples\.json|(?:python|sql)-guides\.json)$/.test(name)) {
       res.writeHead(404).end();
       return;
     }
@@ -36,7 +36,7 @@ async function serve(t) {
 
 // Match the companion's all-or-nothing comparison of submitted base values.
 function companion() {
-  const rows = { resume: { location: null }, '01': { progress: 'Ready', recallNotes: '', sqlDone: false, sqlCode: '' },
+  const rows = { resume: { location: null }, '01': { progress: 'Ready', recallNotes: '', sqlDone: false, sqlCode: '', pythonDone: false, pythonCode: '' },
     '02': { progress: 'Ready', recallNotes: '', designDone: false, designNotes: '' } };
   const calls = [];
   return {
@@ -269,6 +269,7 @@ test('30-day sprint in an offline browser', { timeout: 180000 }, async t => {
   await t.test('a real SQLite worker checkpoints a passing answer with its source', async sub => {
     const { page, remote } = await open(sub);
     await step(page, 'SQL');
+    await page.getByRole('button',{name:'Challenge',exact:true}).click();
     const query = lessons[0].sql.solution;
     await field(page, 'sqlCode').fill(query);
     await page.getByRole('button', { name: 'Run checks' }).click();
@@ -285,5 +286,136 @@ test('30-day sprint in an offline browser', { timeout: 180000 }, async t => {
     await field(page, 'sqlCode').fill('SELECT 1');
     assert.equal(await page.isVisible('.result.good'), false);
     assert.equal(await field(page, 'sqlDone').isChecked(), true);
+  });
+
+  await t.test('a Python prediction, timeline and variation leave the private answer untouched', async sub => {
+    const { page, remote } = await open(sub, { query: '?day=01&block=2&mode=learn' });
+    await page.locator('.guess-options button').nth(1).click();
+    assert.match(await page.innerText('.guess-feedback'), /Correct/);
+    await page.locator('.pad-input').press('Control+Enter');
+    await page.locator('.timeline').waitFor({ timeout: 60000 });
+    await page.locator('.trace-buttons .primary').click();
+    assert.equal(await page.innerText('.gutter .hot-line'), '2');
+    assert.match(await page.innerText('.frames'), /badges/);
+    await page.getByRole('button', { name: 'Last', exact: true }).click();
+    assert.equal((await page.innerText('.trace-output')).trim(), '[False, False, True]');
+    assert.equal(await page.isVisible('.guess-feedback'), true);
+    await page.locator('.trace-buttons button').first().click();
+    assert.equal(await page.innerText('.trace-output'), 'No output yet');
+    await page.locator('.pad-input').fill('def double(x):\n    y = x * 2\n    return y\nprint(double(4))');
+    assert.equal(await page.isVisible('.timeline'), false);
+    assert.match(await page.innerText('.prediction'), /variation/);
+    await page.getByRole('button', { name: 'Trace code', exact: true }).click();
+    await page.locator('.timeline').waitFor({ timeout: 60000 });
+    for (let i = 0; i < 3; i++) await page.locator('.trace-buttons .primary').click();
+    assert.match(await page.innerText('.frames'), /double\(\)/);
+    await page.getByRole('button', { name: 'Last', exact: true }).click();
+    assert.equal((await page.innerText('.trace-output')).trim(), '8');
+    await page.click('#save');
+    await mode(page, 'ok');
+    assert.deepEqual(remote.calls.at(-1).changes.map(x => x.key), ['location']);
+    assert.equal(remote.rows['01'].pythonDone, false);
+    assert.equal(remote.rows['01'].pythonCode, '');
+    await page.getByRole('button', { name: 'Challenge', exact: true }).click();
+    assert.equal(await field(page, 'pythonCode').inputValue(), lessons[0].python.starter);
+    await field(page, 'pythonCode').fill(lessons[0].python.solution);
+    await page.getByLabel('Test input').selectOption('2');
+    await page.getByRole('button', { name: 'Trace code', exact: true }).click();
+    await page.locator('.timeline').waitFor({ timeout: 60000 });
+    await page.getByRole('button', { name: 'Last', exact: true }).click();
+    assert.equal((await page.innerText('.trace-output')).trim(), '0');
+    assert.equal(await field(page, 'pythonDone').isChecked(), false);
+    await page.getByRole('button', { name: 'Run checks' }).click();
+    await page.locator('.result.good').waitFor({ timeout: 60000 });
+    await mode(page, 'ok');
+    assert.equal(remote.rows['01'].pythonDone, true);
+    assert.equal(remote.rows['01'].pythonCode, lessons[0].python.solution);
+    assert.ok(!JSON.stringify(remote.calls).includes('double(x)'));
+  });
+
+  await t.test('SQL shows actual input, last query and result, including NULL', async sub => {
+    const { page, remote } = await open(sub, { query: '?day=01&block=1&mode=learn' });
+    assert.equal(await page.locator('table[aria-label="cinemas"] tbody tr').count(), 4);
+    const run = async () => {
+      await page.getByRole('button', { name: 'Run query', exact: true }).click();
+      await page.locator('table[aria-label="Result"]').waitFor({ timeout: 60000 });
+    };
+    await run();
+    assert.deepEqual(await page.locator('.data-body td').allTextContents(), ['11','900','12','NULL']);
+    await page.click('.lab-next');
+    await page.locator('table[aria-label="Previous"]').waitFor();
+    await run();
+    assert.deepEqual(await page.locator('.data-body td').allTextContents(), ['2','14','refund','3','NULL','NULL']);
+    await page.getByRole('button', { name: 'Previous', exact: true }).click();
+    assert.deepEqual(await page.locator('.data-body td').allTextContents(), ['11','900','12','NULL']);
+    await page.locator('.pad-input').fill('SELECT 1 AS one');
+    await run();
+    assert.equal(await page.innerText('.data-body td'), '1');
+    assert.match(await page.innerText('.data-info'), /-1 vs previous/);
+    await page.click('#save');
+    await mode(page, 'ok');
+    assert.equal(remote.rows['01'].sqlDone, false);
+    assert.equal(remote.rows['01'].sqlCode, '');
+    assert.ok(!JSON.stringify(remote.calls).includes('SELECT 1'));
+  });
+
+  await t.test('scratch, walkthrough and graded drafts survive navigation independently on mobile', async sub => {
+    const { page } = await open(sub, { query: '?day=01&block=1&mode=challenge', paired:false });
+    await page.setViewportSize({ width: 375, height: 812 });
+    const view = name => page.getByRole('button', {name, exact:true}).click();
+    const fits = async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await field(page, 'sqlCode').fill('SELECT 99');
+    await fits();
+    await view('Walkthrough');
+    await fits();
+    await page.locator('.pad-input').fill('SELECT 9');
+    await view('Copy to scratchpad');
+    assert.equal(await page.locator('.pad-input').inputValue(), 'SELECT 9');
+    await page.locator('.pad-input').fill('SELECT 2');
+    await fits();
+    await page.reload();
+    assert.equal(await page.locator('.pad-input').inputValue(), 'SELECT 2');
+    await view('Challenge');
+    assert.equal(await field(page, 'sqlCode').inputValue(), 'SELECT 99');
+    await view('Walkthrough');
+    assert.equal(await page.locator('.pad-input').inputValue(), 'SELECT 9');
+    await step(page, 'Python');
+    await fits();
+    await view('Scratchpad');
+    assert.equal(await page.locator('.pad-input').inputValue(), '');
+    const data = await page.evaluate(() => JSON.parse(window.PracticeSync.snapshot()));
+    assert.equal(data.practice['01.sql.scratch'], 'SELECT 2');
+    assert.equal(data.fields.find(r => r.key === 'sqlCode').value, 'SELECT 99');
+  });
+
+  await t.test('passing a revised solution checkpoints the new code for an already completed task', async sub => {
+    const remote = companion();
+    Object.assign(remote.rows['01'], { sqlCode: lessons[0].sql.solution, sqlDone:true, progress:'In progress' });
+    const {page} = await open(sub, {remote, query:'?day=01&block=1&mode=challenge'});
+    const revised = '-- revision\n' + lessons[0].sql.solution;
+    await field(page,'sqlCode').fill(revised);
+    await page.getByRole('button', { name:'Run checks' }).click();
+    await page.locator('.result.good').waitFor({ timeout:60000 });
+    await mode(page, 'ok');
+    assert.equal(remote.calls.at(-1).reason,'checkpoint');
+    assert.equal(remote.rows['01'].sqlCode,revised);
+  });
+
+  await t.test('pairing skips guest practice code and clean logout warns before removing local edits', async sub => {
+    const { page, remote } = await open(sub, { query:'?day=01&block=1&mode=pad', paired:false });
+    await page.locator('.pad-input').fill('SELECT 12345');
+    page.once('dialog', dialog => dialog.accept());
+    await page.goto(origin + '/sprint/?day=01&block=1&mode=pad&signin=1#pair=' + pair);
+    await mode(page, 'ok');
+    assert.equal(await page.locator('.pad-input').inputValue(), '');
+    assert.ok(!JSON.stringify(remote.calls).includes('SELECT 12345'));
+    await page.locator('.pad-input').fill('SELECT 45678');
+    await page.click('#connect');
+    let warning = '';
+    page.once('dialog', dialog => { warning=dialog.message(); return dialog.dismiss(); });
+    await page.click('#disconnect');
+    assert.match(warning, /Export progress/);
+    assert.equal(remote.loggedOut, false);
+    assert.equal(await page.locator('.pad-input').inputValue(),'SELECT 45678');
   });
 });

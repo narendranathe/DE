@@ -1,0 +1,1292 @@
+{
+  "01": {
+    "concept": "Which rows survive a LEFT JOIN?",
+    "intro": "A cinema can have many tickets or none. A left join keeps each cinema and fills missing ticket columns with NULL. A later filter can still discard that row.",
+    "steps": [
+      {
+        "title": "Inspect the paid tickets",
+        "source": "SELECT id, cents\nFROM tickets\nWHERE status = 'paid'\nORDER BY id;",
+        "question": "Which paid ticket has no price?",
+        "choices": [
+          "12",
+          "11",
+          "13"
+        ],
+        "correct": 0,
+        "why": "Ticket 12 qualifies by status even though its cents are NULL. Ticket 13 has a price but is a refund."
+      },
+      {
+        "title": "Find the padded row",
+        "source": "SELECT c.id AS cinema, t.id AS ticket, t.status\nFROM cinemas c\nLEFT JOIN tickets t ON t.cinema = c.id\nWHERE c.id IN (2, 3)\nORDER BY c.id, t.id;",
+        "question": "Which cinema has a NULL ticket ID?",
+        "choices": [
+          "2 only",
+          "3 only",
+          "Both"
+        ],
+        "correct": 1,
+        "why": "Cinema 2 matches refund 14. Cinema 3 has no ticket, so the join supplies NULL for every ticket field."
+      },
+      {
+        "title": "Count three different things",
+        "source": "SELECT c.id, COUNT(*) AS rows_seen,\n       COUNT(t.id) AS tickets, COUNT(t.cents) AS prices\nFROM cinemas c\nLEFT JOIN tickets t\n  ON c.id = t.cinema AND t.status = 'paid'\nWHERE c.id IN (2, 3)\nGROUP BY c.id\nORDER BY c.id;",
+        "question": "What counts will cinema 2 show, in column order?",
+        "choices": [
+          "0, 0, 0",
+          "1, 1, 1",
+          "1, 0, 0"
+        ],
+        "correct": 2,
+        "why": "Its only ticket is a refund, so it gets one padded row. COUNT(*) sees that row. The other two counts skip NULLs."
+      }
+    ],
+    "experiment": "Change IN (2, 3) to IN (1, 3). Watch how the paid ticket with no price affects the three counts."
+  },
+  "02": {
+    "concept": "What does an unknown ID mean?",
+    "intro": "SQL comparisons can return true, false or unknown. SQLite displays these as 1, 0 and NULL. WHERE keeps only true.",
+    "steps": [
+      {
+        "title": "Inspect the candidate set",
+        "source": "SELECT DISTINCT customer\nFROM orders\nWHERE status = 'paid'\nORDER BY customer;",
+        "question": "How many distinct values appear, including NULL?",
+        "choices": [
+          "1",
+          "3",
+          "2"
+        ],
+        "correct": 2,
+        "why": "The two orders from customer 1 collapse into one row. A paid anonymous order leaves one NULL."
+      },
+      {
+        "title": "Compare against NULL",
+        "source": "SELECT id, id NOT IN (1, NULL) AS absent\nFROM customers\nORDER BY id;",
+        "question": "What does absent show for customer 2?",
+        "choices": [
+          "NULL",
+          "1",
+          "0"
+        ],
+        "correct": 0,
+        "why": "2 differs from 1, but equality with NULL is unknown. SQL cannot establish that 2 differs from every candidate."
+      },
+      {
+        "title": "Ask whether a row exists",
+        "source": "SELECT c.id, EXISTS (\n  SELECT 1 FROM orders o\n  WHERE o.customer = c.id\n) AS has_order\nFROM customers c\nORDER BY c.id;",
+        "question": "Which customers have at least one order of any status?",
+        "choices": [
+          "1 only",
+          "1 and 2",
+          "All three"
+        ],
+        "correct": 1,
+        "why": "Customer 2 has a void order. The anonymous order matches no customer. EXISTS tests for at least one matching row and returns 0 or 1."
+      }
+    ],
+    "experiment": "Add AND o.status = 'paid' after o.customer = c.id. Which existing customer loses a match?"
+  },
+  "03": {
+    "concept": "When two child tables multiply rows",
+    "intro": "A join produces one row for every matching pair. Use SQLite’s hidden rowid to tell equal-priced lines apart as you count those pairs.",
+    "steps": [
+      {
+        "title": "Look for equal amounts",
+        "source": "SELECT oid, COUNT(*) AS lines,\n       SUM(cents) AS gross, SUM(DISTINCT cents) AS unique_sum\nFROM lines\nGROUP BY oid ORDER BY oid;",
+        "question": "What does the distinct sum report for order 1?",
+        "choices": [
+          "1000",
+          "1500",
+          "500"
+        ],
+        "correct": 2,
+        "why": "Both lines cost 500. DISTINCT keeps one amount and loses a legitimate purchase."
+      },
+      {
+        "title": "Trace each matching pair",
+        "source": "SELECT l.rowid AS line, l.cents AS price, c.cents AS credit\nFROM lines l JOIN credits c ON c.oid = l.oid\nWHERE l.oid = 1\nORDER BY line, credit;",
+        "question": "How many rows would feed a SUM of the price column?",
+        "choices": [
+          "4",
+          "2",
+          "3"
+        ],
+        "correct": 0,
+        "why": "Each of two lines matches two credits. Summing the four prices would turn 1,000 cents into 2,000."
+      },
+      {
+        "title": "Shrink one side first",
+        "source": "WITH refunds AS (\n  SELECT oid, SUM(cents) AS credit\n  FROM credits GROUP BY oid\n)\nSELECT l.oid, l.rowid AS line, r.credit\nFROM lines l LEFT JOIN refunds r ON r.oid = l.oid\nORDER BY l.oid, line;",
+        "question": "How many times does the 150-cent credit appear?",
+        "choices": [
+          "Once",
+          "Twice",
+          "Four times"
+        ],
+        "correct": 1,
+        "why": "The rows now represent individual lines. Each line in order 1 still carries the whole order credit, so summing that column would double it."
+      }
+    ],
+    "experiment": "Replace SUM(cents) with MAX(cents) in the credits query. Compare the new credit for order 1 with the total of both refunds."
+  },
+  "04": {
+    "concept": "Order changes before applying deletes",
+    "intro": "A change has a business version and a sequence number. Decide which takes precedence, and treat deletion as a real change.",
+    "steps": [
+      {
+        "title": "Try sequence alone",
+        "source": "SELECT version, seq, balance\nFROM changes WHERE acct = 'A'\nORDER BY seq DESC;",
+        "question": "Which version appears first?",
+        "choices": [
+          "2",
+          "1",
+          "Both tie"
+        ],
+        "correct": 1,
+        "why": "Sequence 8 sorts ahead of 5 and 4 even though its version is older."
+      },
+      {
+        "title": "Break the version tie",
+        "source": "SELECT version, seq, balance,\n       ROW_NUMBER() OVER (ORDER BY version DESC, seq DESC) AS pos\nFROM changes WHERE acct = 'A'\nORDER BY pos;",
+        "question": "What balance gets position 1?",
+        "choices": [
+          "80",
+          "70",
+          "40"
+        ],
+        "correct": 1,
+        "why": "Version 2 outranks version 1. Within version 2, sequence 5 outranks 4."
+      },
+      {
+        "title": "Inspect a deleted account",
+        "source": "SELECT op, balance,\n       LAG(balance) OVER (ORDER BY version, seq) AS previous\nFROM changes WHERE acct = 'B'\nORDER BY version, seq;",
+        "question": "What is the previous balance on the delete row?",
+        "choices": [
+          "NULL",
+          "0",
+          "20"
+        ],
+        "correct": 2,
+        "why": "LAG reads the preceding row in ascending change order. The delete has a NULL balance and follows a balance of 20."
+      }
+    ],
+    "experiment": "Add AND op = 'U' after acct = 'B'. Check which older balance comes back when you remove the delete too early."
+  },
+  "05": {
+    "concept": "Rows and peers in a window",
+    "intro": "A window computes a result beside each row. Its frame determines which rows contribute. Rows tied on every window sort key are peers.",
+    "steps": [
+      {
+        "title": "Read movements in order",
+        "source": "SELECT id, minute, delta\nFROM ledger WHERE acct = 'A'\nORDER BY minute, id;",
+        "question": "What is the second movement?",
+        "choices": [
+          "−3",
+          "+10",
+          "+1"
+        ],
+        "correct": 0,
+        "why": "IDs 1 and 2 both occur in minute 5. Sorting by ID puts the debit after the deposit."
+      },
+      {
+        "title": "Move one row at a time",
+        "source": "SELECT id, SUM(delta) OVER (\n  ORDER BY minute, id ROWS UNBOUNDED PRECEDING\n) AS running\nFROM ledger WHERE acct = 'A'\nORDER BY minute, id;",
+        "question": "What balance appears beside ID 1?",
+        "choices": [
+          "10",
+          "7",
+          "8"
+        ],
+        "correct": 0,
+        "why": "The frame starts at the first row and ends at the current one. The debit first contributes at ID 2."
+      },
+      {
+        "title": "Include the whole minute",
+        "source": "SELECT id, SUM(delta) OVER (\n  ORDER BY minute\n  RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW\n) AS through_minute\nFROM ledger WHERE acct = 'A'\nORDER BY minute, id;",
+        "question": "What do the first two rows show?",
+        "choices": [
+          "10 and 7",
+          "7 and 7",
+          "8 and 8"
+        ],
+        "correct": 1,
+        "why": "The window sorts only by minute. Both rows at minute 5 include the deposit of 10 and debit of 3. The outer ID ordering controls display."
+      }
+    ],
+    "experiment": "In the RANGE window, replace ORDER BY minute with ORDER BY minute, id. Watch the first event lose its peer."
+  },
+  "06": {
+    "concept": "Where a day ends",
+    "intro": "Normalized UTC timestamps in this sample sort chronologically as text. A range on the original column lets the planner consider the time portion of the index.",
+    "steps": [
+      {
+        "title": "Inspect the final second",
+        "source": "SELECT id, ts\nFROM events WHERE ts LIKE '2027-01-01 23:%'\nORDER BY ts, id;",
+        "question": "How far after 23:59:59 does event 2 occur?",
+        "choices": [
+          "1 millisecond",
+          "999 milliseconds",
+          "0 milliseconds"
+        ],
+        "correct": 1,
+        "why": "The fractional part is .999. Ending a range at 23:59:59 would miss this event."
+      },
+      {
+        "title": "Test an inclusive range",
+        "source": "SELECT id, tenant\nFROM events\nWHERE ts BETWEEN '2027-01-01 00:00:00' AND '2027-01-01 23:59:59'\nORDER BY ts, id;",
+        "question": "Which IDs survive across both tenants?",
+        "choices": [
+          "1 and 2",
+          "1 and 4",
+          "1, 2 and 4"
+        ],
+        "correct": 1,
+        "why": "The upper bound ends before event 2. Event 4 survives because there is no tenant predicate."
+      },
+      {
+        "title": "Test the next midnight",
+        "source": "SELECT tenant, COUNT(*) AS events\nFROM events\nWHERE ts >= '2027-01-01 00:00:00'\n  AND ts <= '2027-01-02 00:00:00'\nGROUP BY tenant\nORDER BY tenant;",
+        "question": "How many events does tenant 7 get here?",
+        "choices": [
+          "2",
+          "1",
+          "3"
+        ],
+        "correct": 2,
+        "why": "Both January 1 events qualify. The inclusive upper bound also admits event 3 at the start of January 2."
+      }
+    ],
+    "experiment": "Replace the upper <= comparison with <. Check the midnight row and the other tenant’s row."
+  },
+  "07": {
+    "concept": "Rank the right unit",
+    "intro": "A ticket is one transaction. A film total combines its sales and refunds. Choose the unit of competition before ranking.",
+    "steps": [
+      {
+        "title": "Rank by eye",
+        "source": "SELECT film, cents FROM sales\nWHERE cinema = 1 ORDER BY cents DESC, film;",
+        "question": "Which film has both the largest sale and a refund?",
+        "choices": [
+          "A",
+          "B",
+          "C"
+        ],
+        "correct": 0,
+        "why": "A has a sale of 900 and a refund of 300. Looking only at the first row hides that refund."
+      },
+      {
+        "title": "Total each film",
+        "source": "SELECT film, SUM(cents) AS net\nFROM sales WHERE cinema = 1\nGROUP BY film ORDER BY net DESC, film;",
+        "question": "How many films reach 600 cents?",
+        "choices": [
+          "1",
+          "3",
+          "2"
+        ],
+        "correct": 2,
+        "why": "A nets 900 − 300. B has one 600-cent sale. C stops at 550."
+      },
+      {
+        "title": "Follow the gap in ranks",
+        "source": "WITH films AS (\n  SELECT film, SUM(cents) AS net FROM sales\n  WHERE cinema = 1 GROUP BY film\n)\nSELECT film, net, RANK() OVER (ORDER BY net DESC) AS place\nFROM films ORDER BY place, film;",
+        "question": "What rank does C get?",
+        "choices": [
+          "2",
+          "3",
+          "1"
+        ],
+        "correct": 1,
+        "why": "Two films tie at rank 1. Both outrank C, so its rank is 3. The final film sort makes the tie readable."
+      }
+    ],
+    "experiment": "Replace RANK() with DENSE_RANK(). Check the position after the first-place tie."
+  },
+  "08": {
+    "concept": "One label, two business rules",
+    "intro": "A customer can use the product while generating zero net revenue. Trace activity dates and signed amounts separately before using the word active.",
+    "steps": [
+      {
+        "title": "Examine the window edges",
+        "source": "SELECT cid, day, day BETWEEN 1 AND 30 AS in_window\nFROM activity WHERE kind = 'login'\nORDER BY day, cid;",
+        "question": "Whose login qualifies?",
+        "choices": [
+          "Customers 1 and 2",
+          "Customers 1 and 3",
+          "Customer 1"
+        ],
+        "correct": 2,
+        "why": "Days 0 and 31 fall outside the measurement period. The login on day 1 qualifies."
+      },
+      {
+        "title": "Trace one customer",
+        "source": "SELECT day, kind, cents,\n       SUM(cents) OVER (ORDER BY day ROWS UNBOUNDED PRECEDING) AS running\nFROM activity WHERE cid = 1 ORDER BY day;",
+        "question": "What happens to the 90-cent payment by day 30?",
+        "choices": [
+          "It stays at 90",
+          "It nets to zero",
+          "It becomes −90"
+        ],
+        "correct": 1,
+        "why": "The payment adds 90 and the refund removes the same amount. The earlier login contributed zero cents."
+      },
+      {
+        "title": "Compare gross and net",
+        "source": "SELECT cid,\n       SUM(CASE WHEN kind = 'pay' THEN cents ELSE 0 END) AS selected,\n       SUM(cents) AS net\nFROM activity WHERE day BETWEEN 1 AND 30\nGROUP BY cid ORDER BY cid;",
+        "question": "Which customer has positive gross payments but zero net?",
+        "choices": [
+          "2",
+          "1",
+          "3"
+        ],
+        "correct": 1,
+        "why": "The CASE excludes refunds, while the signed total includes them. Only customers with activity in the window appear here."
+      }
+    ],
+    "experiment": "Change kind = 'pay' to kind IN ('pay','refund') in the CASE. See which two columns now agree."
+  },
+  "09": {
+    "concept": "The plan at the time of sale",
+    "intro": "An interval that includes its start and excludes its end lets one plan hand off to the next on the same day. Check how many plans each order matches.",
+    "steps": [
+      {
+        "title": "Check the changeover",
+        "source": "SELECT plan, start_day, end_day\nFROM plans WHERE cid = 1 ORDER BY start_day;",
+        "question": "On what day does the second plan start?",
+        "choices": [
+          "6",
+          "8",
+          "7"
+        ],
+        "correct": 2,
+        "why": "The free plan ends at day 7 and pro starts at 7. A NULL end means the new plan is still open."
+      },
+      {
+        "title": "Join only on customer",
+        "source": "SELECT o.id, o.day, p.plan\nFROM orders o JOIN plans p ON o.cid = p.cid\nWHERE o.id = 2 ORDER BY p.start_day;",
+        "question": "How many plan rows match the day 6 order?",
+        "choices": [
+          "1",
+          "0",
+          "2"
+        ],
+        "correct": 2,
+        "why": "Both plans belong to customer 1. Without a date check, the pro plan appears before it began."
+      },
+      {
+        "title": "Audit an inclusive end",
+        "source": "SELECT o.id, COUNT(p.plan) AS matches\nFROM orders o LEFT JOIN plans p\n  ON o.cid = p.cid AND o.day >= p.start_day\n AND (p.end_day IS NULL OR o.day <= p.end_day)\nGROUP BY o.id ORDER BY o.id;",
+        "question": "Which order matches twice?",
+        "choices": [
+          "Order 3",
+          "Order 4",
+          "Order 2"
+        ],
+        "correct": 0,
+        "why": "Order 3 lands on day 7. This query includes day 7 in both intervals. Orders 1 and 4 have no valid history."
+      }
+    ],
+    "experiment": "Change o.day <= p.end_day to o.day < p.end_day. Check whether each order now has at most one match."
+  },
+  "10": {
+    "concept": "Two clocks for a correction",
+    "intro": "Event time tells you when a sale belongs in the business record. Ingest time tells you when the report could first use that version.",
+    "steps": [
+      {
+        "title": "Find late data",
+        "source": "SELECT id, rev, ingest_day - event_day AS lag_days\nFROM sales WHERE ingest_day > event_day\nORDER BY lag_days DESC, id;",
+        "question": "Which revision is four days late?",
+        "choices": [
+          "B revision 1",
+          "A revision 1",
+          "A revision 2"
+        ],
+        "correct": 2,
+        "why": "The correction to A belongs to day 1 but arrived on day 5. B arrived two days after its event."
+      },
+      {
+        "title": "Read two versions",
+        "source": "SELECT rev, cents, ingest_day <= 3 AS known_at_close\nFROM sales WHERE id = 'A'\nORDER BY rev;",
+        "question": "Which price was knowable at the day 3 close?",
+        "choices": [
+          "40 cents",
+          "50 cents",
+          "90 cents"
+        ],
+        "correct": 1,
+        "why": "Only revision 1 was visible by the cutoff. Adding both prices would count the sale twice."
+      },
+      {
+        "title": "List eligible revisions",
+        "source": "SELECT id, MAX(rev) AS visible_rev\nFROM sales\nWHERE event_day BETWEEN 1 AND 3 AND ingest_day <= 3\nGROUP BY id ORDER BY id;",
+        "question": "Which sale IDs appear in this version list?",
+        "choices": [
+          "A and C",
+          "A, B and C",
+          "A and B"
+        ],
+        "correct": 0,
+        "why": "B had occurred but had yet to arrive. C arrived on day 3 itself, and A contributes revision 1."
+      }
+    ],
+    "experiment": "Move the ingest cutoff from 3 to 6. Watch A change revision and B appear. Explain why D stays out."
+  },
+  "11": {
+    "concept": "Draw a boundary only after a long gap",
+    "intro": "LAG lets each click look at its predecessor. Compare the gap with a threshold, including the special case where no predecessor exists.",
+    "steps": [
+      {
+        "title": "Walk through the clicks",
+        "source": "SELECT id, minute FROM clicks\nWHERE uid = 'A' ORDER BY minute, id;",
+        "question": "Which IDs share a minute?",
+        "choices": [
+          "1 and 2",
+          "2 and 3",
+          "3 and 4"
+        ],
+        "correct": 2,
+        "why": "Both clicks at minute 61 survive. Their IDs tell us which one to process first."
+      },
+      {
+        "title": "Measure the gaps",
+        "source": "SELECT uid, id, minute - LAG(minute) OVER (\n  PARTITION BY uid ORDER BY minute, id\n) AS gap\nFROM clicks ORDER BY uid, minute, id;",
+        "question": "What gap appears on user B’s first click?",
+        "choices": [
+          "NULL",
+          "9",
+          "0"
+        ],
+        "correct": 0,
+        "why": "PARTITION BY resets the history for B. A first click has no previous time, while two simultaneous clicks have a real gap of zero."
+      },
+      {
+        "title": "Mark starts for one user",
+        "source": "WITH gaps AS (\n  SELECT id, minute - LAG(minute) OVER (ORDER BY minute, id) AS gap\n  FROM clicks WHERE uid = 'A'\n)\nSELECT id, gap, (gap IS NULL OR gap > 30) AS starts\nFROM gaps ORDER BY id;",
+        "question": "Which clicks start sessions for A?",
+        "choices": [
+          "1 and 3",
+          "1, 2 and 3",
+          "1 and 4"
+        ],
+        "correct": 0,
+        "why": "The first click starts a session. Click 2 arrives exactly 30 minutes later. Click 3 has a gap of 31 and starts the next one."
+      }
+    ],
+    "experiment": "Replace gap > 30 with gap >= 30. Check the boundary flag on event 2."
+  },
+  "12": {
+    "concept": "Missing money or missing record?",
+    "intro": "A total of zero still proves a record exists. Reconcile at transaction level and preserve the distinction between a zero and a missing side.",
+    "steps": [
+      {
+        "title": "Find split postings",
+        "source": "SELECT id, COUNT(*) AS postings, SUM(cents) AS cents\nFROM internal GROUP BY id ORDER BY id;",
+        "question": "What is A’s internal total?",
+        "choices": [
+          "50",
+          "70",
+          "20"
+        ],
+        "correct": 1,
+        "why": "A has two postings. A match against one posting alone would miss the agreement with the bank."
+      },
+      {
+        "title": "Inspect bank coverage",
+        "source": "SELECT id FROM bank\nEXCEPT\nSELECT id FROM internal\nORDER BY id;",
+        "question": "Which transaction appears only at the bank?",
+        "choices": [
+          "D",
+          "C",
+          "B"
+        ],
+        "correct": 0,
+        "why": "EXCEPT removes every key found internally. A and B disappear even if their amounts differ."
+      },
+      {
+        "title": "Flag differences from one side",
+        "source": "WITH posted AS (\n  SELECT id, SUM(cents) AS total FROM internal GROUP BY id\n)\nSELECT p.id, p.total, b.cents, p.total IS NOT b.cents AS mismatch\nFROM posted p LEFT JOIN bank b ON b.id = p.id\nORDER BY p.id;",
+        "question": "What is the mismatch flag for C?",
+        "choices": [
+          "1",
+          "0",
+          "NULL"
+        ],
+        "correct": 0,
+        "why": "C has a recorded zero internally and no bank match. SQLite’s IS NOT returns a definite answer even when one side is NULL. D is outside this left-hand list."
+      }
+    ],
+    "experiment": "Replace IS NOT with <>. Watch the mismatch flag on C change from true to unknown."
+  },
+  "13": {
+    "concept": "Who had a chance to return?",
+    "intro": "A cohort groups customers by first purchase month. Next-month retention needs one observation per customer and a fully observed follow-up month.",
+    "steps": [
+      {
+        "title": "Separate orders from months",
+        "source": "SELECT cid, COUNT(*) AS orders, COUNT(DISTINCT month) AS months\nFROM buys GROUP BY cid ORDER BY cid;",
+        "question": "Who made three purchases over two months?",
+        "choices": [
+          "B",
+          "A",
+          "D"
+        ],
+        "correct": 1,
+        "why": "A purchased twice in month 2, so three transactions represent two active months."
+      },
+      {
+        "title": "Check observation time",
+        "source": "SELECT cid, MIN(month) AS first_month,\n       MIN(month) + 1 <= 4 AS can_measure\nFROM buys GROUP BY cid ORDER BY cid;",
+        "question": "Who cannot yet be measured at month 4?",
+        "choices": [
+          "D",
+          "E",
+          "C"
+        ],
+        "correct": 1,
+        "why": "E first purchased in month 4. The next opportunity is month 5, beyond the available data."
+      },
+      {
+        "title": "Follow just the first cohort",
+        "source": "WITH firsts AS (\n  SELECT cid, MIN(month) AS cohort\n  FROM buys GROUP BY cid HAVING MIN(month) = 1\n)\nSELECT f.cid, COUNT(b.month) AS return_orders\nFROM firsts f LEFT JOIN buys b\n  ON b.cid = f.cid AND b.month = f.cohort + 1\nGROUP BY f.cid ORDER BY f.cid;",
+        "question": "How many customers made the two return orders?",
+        "choices": [
+          "2",
+          "0",
+          "1"
+        ],
+        "correct": 2,
+        "why": "A made both orders. B returned in month 3 and contributes zero here. Counting return orders would overstate the number of returning customers."
+      }
+    ],
+    "experiment": "Change cohort + 1 to cohort + 2. Watch which month 1 customer returns at this longer interval."
+  },
+  "14": {
+    "concept": "How far does prior coverage reach?",
+    "intro": "A short interval can sit entirely inside a longer one. To locate the next gap, track the farthest end reached by earlier intervals.",
+    "steps": [
+      {
+        "title": "Spot a nested term",
+        "source": "SELECT id, start, end FROM terms\nWHERE acct = 'A' AND start < 10 ORDER BY start, id;",
+        "question": "Which term covers both the shorter ones?",
+        "choices": [
+          "2",
+          "3",
+          "1"
+        ],
+        "correct": 2,
+        "why": "Term 1 covers days 1 through 9. Terms 2 and 3 each fit inside it."
+      },
+      {
+        "title": "Try the previous end",
+        "source": "SELECT id, start, LAG(end) OVER (ORDER BY start, id) AS previous_end\nFROM terms WHERE acct = 'A' AND start < 10\nORDER BY start, id;",
+        "question": "Which previous end does term 3 see?",
+        "choices": [
+          "10",
+          "6",
+          "3"
+        ],
+        "correct": 2,
+        "why": "The previous row ends at 3. Comparing that alone with the new start of 4 would invent a gap even though term 1 continues."
+      },
+      {
+        "title": "Keep the farthest prior end",
+        "source": "SELECT id, start, MAX(end) OVER (\n  ORDER BY start, id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING\n) AS covered_until\nFROM terms WHERE acct = 'A' AND id <= 4\nORDER BY start, id;",
+        "question": "What prior end does term 4 meet?",
+        "choices": [
+          "6",
+          "10",
+          "12"
+        ],
+        "correct": 1,
+        "why": "The maximum of 10, 3 and 6 stays at 10. Term 4 begins exactly there. The sample stops before the open term because MAX skips NULL."
+      }
+    ],
+    "experiment": "Replace 1 PRECEDING with CURRENT ROW. Look at the first row and decide whether it should count as its own prior coverage."
+  },
+  "15": {
+    "concept": "Resume from a pair of values",
+    "intro": "A cursor records the last processed position. A second sort key distinguishes events that arrived in the same tick.",
+    "steps": [
+      {
+        "title": "Check the source order",
+        "source": "SELECT id, tick, seq, event_time\nFROM events WHERE tick = 5 ORDER BY seq;",
+        "question": "Which event arrived last in tick 5?",
+        "choices": [
+          "ID 2",
+          "ID 1",
+          "ID 3"
+        ],
+        "correct": 2,
+        "why": "ID 3 has sequence 3. Its event time is earlier than either preceding row, so event time would put it in the wrong read position."
+      },
+      {
+        "title": "Try a single-column cursor",
+        "source": "SELECT id, tick FROM events\nWHERE tick > 5 ORDER BY tick, seq;",
+        "question": "If only sequences 1 and 2 were processed in tick 5, which ID is skipped?",
+        "choices": [
+          "3",
+          "4",
+          "5"
+        ],
+        "correct": 0,
+        "why": "Only IDs 4 and 5 survive. The remaining event in tick 5 disappears along with the processed ones."
+      },
+      {
+        "title": "Resume one event at a time",
+        "source": "SELECT tick, seq, id\nFROM events WHERE (tick, seq) > (5, 1)\nORDER BY tick, seq LIMIT 1;",
+        "question": "What position comes immediately after (5, 1)?",
+        "choices": [
+          "(5, 2)",
+          "(5, 3)",
+          "(6, 1)"
+        ],
+        "correct": 0,
+        "why": "SQLite compares the first component before the second. The next sequence in the same tick precedes every row of tick 6."
+      }
+    ],
+    "experiment": "Move the cursor from (5, 1) to (5, 3). Notice when the reader crosses into tick 6."
+  },
+  "16": {
+    "concept": "When repeating a batch changes nothing",
+    "intro": "A replay can include an exact copy or a stale revision. Decide whether each incoming version can advance the stored state.",
+    "steps": [
+      {
+        "title": "Find an exact replay",
+        "source": "SELECT k, ver, val, COUNT(*) AS copies\nFROM batch GROUP BY k, ver, val HAVING COUNT(*) > 1\nORDER BY k, ver, val;",
+        "question": "Which version appears twice?",
+        "choices": [
+          "A version 2",
+          "B version 1",
+          "A version 4"
+        ],
+        "correct": 2,
+        "why": "Both copies of A version 4 contain 9. In this feed equal versions are guaranteed to agree."
+      },
+      {
+        "title": "Read both sides of B",
+        "source": "SELECT ver, val FROM state WHERE k = 'B'\nUNION ALL\nSELECT ver, val FROM batch WHERE k = 'B'\nORDER BY ver DESC;",
+        "question": "Which value belongs to the newer version?",
+        "choices": [
+          "NULL",
+          "7",
+          "0"
+        ],
+        "correct": 0,
+        "why": "The stored deletion at version 2 outranks the incoming version 1. Removing the delete marker would erase that ordering evidence."
+      },
+      {
+        "title": "Preview candidate advances",
+        "source": "SELECT DISTINCT b.k, s.ver AS stored, b.ver AS incoming\nFROM batch b LEFT JOIN state s ON b.k = s.k\nWHERE s.k IS NULL OR b.ver > s.ver\nORDER BY b.k, b.ver;",
+        "question": "Which keys can advance or be introduced?",
+        "choices": [
+          "A and B",
+          "A and C",
+          "B and D"
+        ],
+        "correct": 1,
+        "why": "A advances from 3 to 4 and C is new. The same version of A would fail the strict comparison on a second run. D has no incoming row."
+      }
+    ],
+    "experiment": "Change b.ver > s.ver to b.ver < s.ver. Inspect the stale update for deleted key B."
+  },
+  "17": {
+    "concept": "Count deletions as real variants",
+    "intro": "Two copies of one payload can be harmless. Two different payloads for the same version need investigation, including the case where one is a deletion.",
+    "steps": [
+      {
+        "title": "Read both claims for B",
+        "source": "SELECT k, ver, payload FROM changes\nWHERE k = 'B' ORDER BY ver, payload;",
+        "question": "How many different states are claimed for B version 3?",
+        "choices": [
+          "1",
+          "0",
+          "2"
+        ],
+        "correct": 2,
+        "why": "NULL represents a delete while live represents a value. These claims disagree despite sharing the same key and version."
+      },
+      {
+        "title": "Test a tempting counter",
+        "source": "SELECT k, COUNT(*) AS deliveries, COUNT(DISTINCT payload) AS reported\nFROM changes WHERE k IN ('B', 'C')\nGROUP BY k ORDER BY k;",
+        "question": "Which reported counts appear for B and C?",
+        "choices": [
+          "1 and 0",
+          "2 and 1",
+          "2 and 2"
+        ],
+        "correct": 0,
+        "why": "COUNT(DISTINCT payload) ignores NULL. It counts only live for B and skips both deletes for C."
+      },
+      {
+        "title": "Deduplicate before counting",
+        "source": "WITH claims AS (\n  SELECT DISTINCT k, payload FROM changes\n  WHERE k IN ('A', 'B', 'C')\n)\nSELECT k, COUNT(*) AS variants\nFROM claims GROUP BY k ORDER BY k;",
+        "question": "Which key still has two variants?",
+        "choices": [
+          "B",
+          "A",
+          "C"
+        ],
+        "correct": 0,
+        "why": "DISTINCT keeps a single row for each repeated claim, including NULL. Each sampled key has one version. Adding D would require keeping version in the grouping."
+      }
+    ],
+    "experiment": "Change COUNT(*) to COUNT(payload). Watch the variant count for the all-delete group C."
+  },
+  "18": {
+    "concept": "Who can run right now?",
+    "intro": "Queue order and eligibility are separate decisions. A job may be old but scheduled for later, or leased to another worker until a deadline.",
+    "steps": [
+      {
+        "title": "Inspect the oldest job",
+        "source": "SELECT id, enqueued, status, due, lease_end\nFROM jobs WHERE q = 'A' ORDER BY enqueued, id;",
+        "question": "Which job is oldest but still scheduled for the future at minute 20?",
+        "choices": [
+          "2",
+          "3",
+          "1"
+        ],
+        "correct": 2,
+        "why": "Job 1 entered at minute 1. Its due minute is 22, so age alone cannot make it runnable."
+      },
+      {
+        "title": "Check the leases",
+        "source": "SELECT id, lease_end, lease_end <= 20 AS expired\nFROM jobs WHERE status = 'leased'\nORDER BY id;",
+        "question": "Which lease has expired by minute 20?",
+        "choices": [
+          "Both jobs",
+          "Job 2 only",
+          "Job 4 only"
+        ],
+        "correct": 1,
+        "why": "Job 2 reaches its deadline at 20. Job 4 remains leased for five more minutes."
+      },
+      {
+        "title": "Order candidates within A",
+        "source": "SELECT id, enqueued,\n       ROW_NUMBER() OVER (ORDER BY enqueued, id) AS turn\nFROM jobs WHERE q = 'A' AND (\n  (status = 'ready' AND due <= 20)\n  OR (status = 'leased' AND lease_end <= 20)\n)\nORDER BY turn;",
+        "question": "Which job gets the first turn?",
+        "choices": [
+          "2",
+          "3",
+          "1"
+        ],
+        "correct": 0,
+        "why": "Jobs 2 and 3 both entered at minute 3. The smaller ID resolves the tie after the future retry has been excluded."
+      }
+    ],
+    "experiment": "Change lease_end <= 20 to lease_end < 20. Inspect who wins when a lease expires at this exact minute."
+  },
+  "19": {
+    "concept": "What evidence was available?",
+    "intro": "A note must belong to the same account and exist by incident time. Remove unusable text before choosing the most recent evidence.",
+    "steps": [
+      {
+        "title": "Measure the age of a note",
+        "source": "SELECT n.id, i.ts - n.ts AS age\nFROM incidents i JOIN notes n ON i.acct = n.acct\nWHERE i.id = 1 ORDER BY n.id;",
+        "question": "Which note comes from the future?",
+        "choices": [
+          "3",
+          "4",
+          "2"
+        ],
+        "correct": 1,
+        "why": "The incident is at minute 20. Note 4 arrived at 21 and has age −1."
+      },
+      {
+        "title": "Remove surrounding spaces",
+        "source": "SELECT id, LENGTH(body) AS raw_size, LENGTH(TRIM(body)) AS clean_size\nFROM notes WHERE acct = 'A'\nORDER BY id;",
+        "question": "Which note becomes empty after trimming?",
+        "choices": [
+          "1",
+          "2",
+          "3"
+        ],
+        "correct": 2,
+        "why": "Note 3 contains only two spaces. Note 2 loses its outer spaces but still has ten characters."
+      },
+      {
+        "title": "Order the usable evidence",
+        "source": "SELECT n.id, TRIM(n.body) AS evidence, i.ts - n.ts AS age\nFROM incidents i JOIN notes n ON n.acct = i.acct\nWHERE i.id = 1 AND i.ts - n.ts BETWEEN 0 AND 10\n  AND TRIM(n.body) <> ''\nORDER BY n.ts DESC, n.id DESC;",
+        "question": "Which text appears first?",
+        "choices": [
+          "old",
+          "fixed",
+          "paid twice"
+        ],
+        "correct": 2,
+        "why": "Both remaining notes are ten minutes old. Descending ID places note 2 before note 1. The blank note and the future update do not qualify."
+      }
+    ],
+    "experiment": "Replace BETWEEN 0 AND 10 with BETWEEN 0 AND 9. Watch what happens to notes exactly ten minutes old."
+  },
+  "20": {
+    "concept": "Inspect a value before coercing it",
+    "intro": "SQLite stores a type alongside each value. A cast can hide malformed input, and a CASE expression picks the first condition that is true.",
+    "steps": [
+      {
+        "title": "Read the storage types",
+        "source": "SELECT id, amount, typeof(amount) AS storage\nFROM raw WHERE id IN (1, 4, 6) ORDER BY id;",
+        "question": "How is the value 42 stored at ID 4?",
+        "choices": [
+          "integer",
+          "text",
+          "real"
+        ],
+        "correct": 1,
+        "why": "The raw amount column has no declared type. Quoted digits arrive as text. ID 1 contains an integer and ID 6 contains NULL."
+      },
+      {
+        "title": "Try a cast",
+        "source": "SELECT id, typeof(amount) AS before_cast,\n       typeof(CAST(amount AS INTEGER)) AS after_cast\nFROM raw WHERE id IN (4, 5, 6)\nORDER BY id;",
+        "question": "Which ID changes storage type in the result?",
+        "choices": [
+          "5",
+          "6",
+          "4"
+        ],
+        "correct": 2,
+        "why": "The cast turns text 42 into an integer in the output. ID 5 was already an integer and ID 6 remains NULL."
+      },
+      {
+        "title": "Choose the first failure",
+        "source": "SELECT id, CASE\n  WHEN TRIM(k) = '' THEN 'blank'\n  WHEN v IS NOT 1 THEN 'version'\n  ELSE 'pass' END AS first_check\nFROM raw WHERE id BETWEEN 1 AND 3\nORDER BY id;",
+        "question": "Which reason appears for event 2?",
+        "choices": [
+          "version",
+          "pass",
+          "blank"
+        ],
+        "correct": 2,
+        "why": "Both checks fail for event 2. The first WHEN wins. Event 3 shows that IS NOT 1 also catches a missing version."
+      }
+    ],
+    "experiment": "Swap the two WHEN lines, leaving each label with its condition. Watch the reason assigned to event 2."
+  },
+  "21": {
+    "concept": "Look for a hidden stockout",
+    "intro": "Closing stock can be positive even when a sale exceeded available inventory earlier in the day. Resolve revisions before adding signed movements in order.",
+    "steps": [
+      {
+        "title": "Inspect the movement log",
+        "source": "SELECT eid, rev, delta, COUNT(*) AS copies\nFROM moves WHERE sku = 'A'\nGROUP BY eid, rev, delta ORDER BY eid, rev, delta;",
+        "question": "Which event has an exact replay?",
+        "choices": [
+          "Event 2",
+          "Event 1",
+          "Both events"
+        ],
+        "correct": 0,
+        "why": "Event 1 has two different revisions. Event 2 repeats exactly the same revision and change of +4."
+      },
+      {
+        "title": "Remove identical deliveries",
+        "source": "WITH once AS (\n  SELECT DISTINCT eid, rev, delta FROM moves WHERE sku = 'A'\n)\nSELECT eid, rev, delta,\n       MAX(rev) OVER (PARTITION BY eid) AS newest\nFROM once ORDER BY eid, rev;",
+        "question": "Which row still needs to be discarded?",
+        "choices": [
+          "Event 1, revision 1",
+          "Event 1, revision 2",
+          "Event 2, revision 1"
+        ],
+        "correct": 0,
+        "why": "Event 1’s original −2 was replaced by −6. DISTINCT removes duplicate deliveries but leaves both revisions visible."
+      },
+      {
+        "title": "Trace just the first sale",
+        "source": "SELECT s.sku, s.opening, m.delta, s.opening + m.delta AS after_sale\nFROM stock s JOIN moves m ON m.sku = s.sku\nWHERE s.sku = 'A' AND m.eid = 1 AND m.rev = 2\nORDER BY s.sku;",
+        "question": "What is the balance before the later delivery of +4?",
+        "choices": [
+          "3",
+          "−1",
+          "5"
+        ],
+        "correct": 1,
+        "why": "The corrected sale consumes six units from five on hand. A later delivery can restore the balance while leaving this shortage unexplained."
+      }
+    ],
+    "experiment": "Replace m.rev = 2 with m.rev = 1. Watch how an old revision hides a shortage."
+  },
+  "22": {
+    "concept": "Separate fixed fees from scan costs",
+    "intro": "Each request has a fee. Only a cache miss adds scan charges. Work out which quantity changes before multiplying the bill.",
+    "steps": [
+      {
+        "title": "Count missed requests",
+        "source": "SELECT requests, hits, requests - hits AS misses\nFROM traffic WHERE workload = 'agent'\nORDER BY requests DESC;",
+        "question": "How many of the 400 requests miss the cache?",
+        "choices": [
+          "360",
+          "50",
+          "40"
+        ],
+        "correct": 2,
+        "why": "360 requests hit. The 40 misses drive the scan for this group. The second group has ten misses of its own."
+      },
+      {
+        "title": "Weight each group separately",
+        "source": "SELECT gib_per_miss, (requests - hits) * gib_per_miss AS scanned_gib\nFROM traffic WHERE workload = 'agent'\nORDER BY gib_per_miss;",
+        "question": "Which group scans more data?",
+        "choices": [
+          "5 GiB per miss",
+          "10 GiB per miss",
+          "Both scan the same"
+        ],
+        "correct": 0,
+        "why": "Forty misses at 5 GiB scan 200 GiB. Ten misses at 10 GiB scan 100 GiB. Adding the two gives 300 GiB."
+      },
+      {
+        "title": "Model a smaller increase",
+        "source": "WITH fees AS (\n  SELECT SUM(requests) AS base,\n         2 * SUM((requests - hits) * gib_per_miss) AS scan\n  FROM traffic WHERE workload = 'agent'\n)\nSELECT base, scan, base + 3 * scan AS tripled_scan_bill FROM fees;",
+        "question": "How many cents does this workload cost at triple scan volume?",
+        "choices": [
+          "3,300",
+          "1,800",
+          "2,300"
+        ],
+        "correct": 2,
+        "why": "The request fee stays at 500 cents. The 600-cent scan cost triples to 1,800, giving a total of 2,300."
+      }
+    ],
+    "experiment": "Replace 3 * scan with 5 * scan. Check how much changes for each extra multiple of scanned data."
+  },
+  "23": {
+    "concept": "Choose a percentile by position",
+    "intro": "The nearest-rank rule picks an observed latency by its one-based position in a sorted list. Count every measurement, including equal ones.",
+    "steps": [
+      {
+        "title": "Count usable observations",
+        "source": "SELECT route, COUNT(*) AS received, COUNT(ms) AS measured\nFROM requests GROUP BY route ORDER BY route;",
+        "question": "How many measured values does route C have?",
+        "choices": [
+          "0",
+          "1",
+          "NULL"
+        ],
+        "correct": 0,
+        "why": "C has one row and a missing latency. COUNT(ms) skips it. A has 20 usable values out of 21 rows."
+      },
+      {
+        "title": "Place equal measurements",
+        "source": "SELECT ms, ROW_NUMBER() OVER (ORDER BY ms) AS position,\n       RANK() OVER (ORDER BY ms) AS tied_rank\nFROM requests WHERE route = 'B' AND ms IS NOT NULL\nORDER BY position;",
+        "question": "What is the position of the second 12 ms observation?",
+        "choices": [
+          "1",
+          "2",
+          "3"
+        ],
+        "correct": 1,
+        "why": "Both 12s have rank 1, but they occupy positions 1 and 2. The two observations have equal weight in the distribution."
+      },
+      {
+        "title": "Pick the nearest-rank median",
+        "source": "WITH ordered AS (\n  SELECT ms, ROW_NUMBER() OVER (ORDER BY ms) AS pos,\n         COUNT(*) OVER () AS n\n  FROM requests WHERE route = 'A' AND ms IS NOT NULL\n)\nSELECT pos, ms FROM ordered WHERE pos = (50 * n + 99) / 100;",
+        "question": "Which observed latency is selected?",
+        "choices": [
+          "10 ms",
+          "10.5 ms",
+          "11 ms"
+        ],
+        "correct": 0,
+        "why": "For 20 observations, the 50th percentile lands on position 10. Adding 99 before integer division implements rounding up for positive counts. This rule does no interpolation."
+      }
+    ],
+    "experiment": "Replace 50 * n with 95 * n. See whether the extreme latency on A becomes the selected value."
+  },
+  "24": {
+    "concept": "Does the cached answer belong here?",
+    "intro": "The same query text can refer to a different tenant or data version. Check identity before testing whether a cached answer is still current.",
+    "steps": [
+      {
+        "title": "See a query-key collision",
+        "source": "SELECT c.id, c.tenant, c.snap\nFROM req r JOIN cache c ON r.q = c.q\nWHERE r.id = 1 ORDER BY c.id;",
+        "question": "Which cache ID belongs to another tenant?",
+        "choices": [
+          "4",
+          "3",
+          "2"
+        ],
+        "correct": 1,
+        "why": "ID 3 belongs to B, while request 1 belongs to A. Sharing a query key does not establish tenant identity."
+      },
+      {
+        "title": "Narrow the candidates",
+        "source": "SELECT c.id, c.created, c.expires\nFROM req r JOIN cache c\n  ON r.tenant = c.tenant AND r.q = c.q AND r.snap = c.snap\nWHERE r.id = 1 ORDER BY c.created DESC, c.id DESC;",
+        "question": "Which matching entry was created most recently?",
+        "choices": [
+          "1",
+          "2",
+          "4"
+        ],
+        "correct": 1,
+        "why": "ID 2 was created at minute 10. ID 4 was created even later but belongs to another snapshot."
+      },
+      {
+        "title": "Inspect the expiry boundary",
+        "source": "SELECT r.id AS request, c.id AS entry,\n       (c.created <= r.ts AND r.ts < c.expires) AS valid\nFROM req r JOIN cache c\n  ON r.tenant = c.tenant AND r.q = c.q AND r.snap = c.snap\nWHERE r.id IN (1, 2) ORDER BY r.id, c.id;",
+        "question": "How many valid entries does request 2 have?",
+        "choices": [
+          "1",
+          "2",
+          "0"
+        ],
+        "correct": 2,
+        "why": "Its time is exactly 15. Both candidate intervals end at 15 and exclude that endpoint, so both flags are zero."
+      }
+    ],
+    "experiment": "Change r.ts < c.expires to r.ts <= c.expires. Inspect the validity flags on request 2."
+  },
+  "25": {
+    "concept": "Follow paths without losing track of cycles",
+    "intro": "A graph can have several paths to the same node. Trace one hop, then two, then use a small depth bound to see where a cycle returns.",
+    "steps": [
+      {
+        "title": "Find direct dependents",
+        "source": "SELECT dst FROM edges WHERE src = 'raw' ORDER BY dst;",
+        "question": "Which nodes are one edge away from raw?",
+        "choices": [
+          "report and fact",
+          "dim and fact",
+          "agent and dim"
+        ],
+        "correct": 1,
+        "why": "Two edges start at raw. A direct filter cannot yet see the report downstream."
+      },
+      {
+        "title": "Trace the diamond",
+        "source": "SELECT a.dst AS via, b.dst AS destination\nFROM edges a JOIN edges b ON b.src = a.dst\nWHERE a.src = 'raw'\nORDER BY via, destination;",
+        "question": "How many different destinations appear after two hops?",
+        "choices": [
+          "2",
+          "3",
+          "1"
+        ],
+        "correct": 2,
+        "why": "Both paths reach report. Counting paths would count the same affected dataset twice."
+      },
+      {
+        "title": "Walk a bounded cycle",
+        "source": "WITH RECURSIVE walk(node, depth) AS (\n  VALUES ('report', 0)\n  UNION\n  SELECT e.dst, w.depth + 1\n  FROM walk w JOIN edges e ON e.src = w.node\n  WHERE w.depth < 3\n)\nSELECT depth, node FROM walk ORDER BY depth, node;",
+        "question": "At what positive depth does report first reappear?",
+        "choices": [
+          "1",
+          "2",
+          "3"
+        ],
+        "correct": 1,
+        "why": "The path report → fact → report returns after two hops. UNION compares the whole row, so the same node at a new depth is still distinct."
+      }
+    ],
+    "experiment": "Change depth < 3 to depth < 4. Find the repeated pair of destinations. Keep the depth bound in place."
+  },
+  "26": {
+    "concept": "Group consecutive missing days",
+    "intro": "Generate a short calendar so even absent runs have a row. Subtract a running position from each missing day to find neighboring dates.",
+    "steps": [
+      {
+        "title": "Inspect the run log",
+        "source": "SELECT day, COUNT(*) AS attempts,\n       SUM(status = 'ok') AS successes\nFROM runs WHERE day BETWEEN 1 AND 6\nGROUP BY day ORDER BY day;",
+        "question": "Which day has both a success and a failed attempt?",
+        "choices": [
+          "2",
+          "6",
+          "3"
+        ],
+        "correct": 1,
+        "why": "Day 6 has two attempts and one success. Day 2 has two successes. Treating any failure as a missing run would misclassify day 6."
+      },
+      {
+        "title": "Make absent days visible",
+        "source": "WITH RECURSIVE days(d) AS (\n  VALUES (1) UNION ALL SELECT d + 1 FROM days WHERE d < 6\n)\nSELECT d, EXISTS (\n  SELECT 1 FROM runs WHERE day = d AND status = 'ok'\n) AS covered\nFROM days ORDER BY d;",
+        "question": "Which days still need a successful run?",
+        "choices": [
+          "1, 3 and 4",
+          "1 and 4",
+          "3 and 6"
+        ],
+        "correct": 0,
+        "why": "Days 1 and 4 have no attempts. Day 3 has only a failure. Repeated successes count as a single true flag."
+      },
+      {
+        "title": "Label neighboring gaps",
+        "source": "WITH RECURSIVE days(d) AS (\n  VALUES (1) UNION ALL SELECT d + 1 FROM days WHERE d < 6\n)\nSELECT d, d - ROW_NUMBER() OVER (ORDER BY d) AS group_key\nFROM days WHERE NOT EXISTS (\n  SELECT 1 FROM runs WHERE day = d AND status = 'ok'\n)\nORDER BY d;",
+        "question": "Which pair shares a group key?",
+        "choices": [
+          "3 and 4",
+          "1 and 3",
+          "1 and 4"
+        ],
+        "correct": 0,
+        "why": "Day 3 occupies position 2 and day 4 occupies position 3. Both differences equal 1. Day 1 has a difference of zero."
+      }
+    ],
+    "experiment": "Change d < 6 to d < 8. Find the new group key and explain why it differs from the key for days 3 and 4."
+  },
+  "27": {
+    "concept": "A missing key and a missing value",
+    "intro": "A row can exist with a NULL value. Audit key membership first, then test the values where both releases contain the key.",
+    "steps": [
+      {
+        "title": "List NULL values",
+        "source": "SELECT id FROM old WHERE val IS NULL ORDER BY id;",
+        "question": "Which old keys have a NULL value?",
+        "choices": [
+          "B and E",
+          "C and D",
+          "B and D"
+        ],
+        "correct": 2,
+        "why": "Both B and D exist in the old release. A NULL in the value column says nothing about whether the key exists."
+      },
+      {
+        "title": "Look for disappeared keys",
+        "source": "SELECT o.id, o.val FROM old o\nLEFT JOIN new n ON n.id = o.id\nWHERE n.id IS NULL ORDER BY o.id;",
+        "question": "Which key is missing in the new release?",
+        "choices": [
+          "B",
+          "C",
+          "D"
+        ],
+        "correct": 2,
+        "why": "D has no matching key. Both B and C have matching rows even though their new values are NULL."
+      },
+      {
+        "title": "Compare only common keys",
+        "source": "SELECT o.id, o.val AS before, n.val AS after,\n       o.val IS NOT n.val AS changed\nFROM old o JOIN new n ON o.id = n.id\nORDER BY o.id;",
+        "question": "Which common keys have a changed value?",
+        "choices": [
+          "F only",
+          "C and F",
+          "B, C and F"
+        ],
+        "correct": 1,
+        "why": "C changes from 4 to NULL. F changes from 9 to 10. Both versions of B contain NULL, so its flag stays zero."
+      }
+    ],
+    "experiment": "Change o.val IS NOT n.val to o.val <> n.val. Check the flag when C changes to NULL."
+  },
+  "28": {
+    "concept": "Measure concurrent seat use",
+    "intro": "A booking adds seats when it starts and releases them when it ends. Combine simultaneous changes before accumulating occupancy.",
+    "steps": [
+      {
+        "title": "Inspect a shared boundary",
+        "source": "SELECT start, end, seats\nFROM bookings WHERE room = 'A' ORDER BY start, end, seats;",
+        "question": "How many bookings in room A end at minute 4?",
+        "choices": [
+          "1",
+          "3",
+          "2"
+        ],
+        "correct": 2,
+        "why": "The bookings starting at 1 and 2 both release seats at 4. The five-seat booking begins at that same instant."
+      },
+      {
+        "title": "Sign the events",
+        "source": "WITH edges AS (\n  SELECT start AS t, seats AS delta FROM bookings WHERE room = 'A'\n  UNION ALL\n  SELECT end, -seats FROM bookings WHERE room = 'A'\n)\nSELECT t, delta FROM edges WHERE t = 4 ORDER BY delta;",
+        "question": "What is the net change at minute 4?",
+        "choices": [
+          "0",
+          "5",
+          "10"
+        ],
+        "correct": 0,
+        "why": "The two departures remove three and two seats. The arrival adds five. Processing the arrival first would suggest a temporary peak."
+      },
+      {
+        "title": "Accumulate the net changes",
+        "source": "WITH sample AS (\n  SELECT * FROM bookings WHERE room = 'A'\n), edges AS (\n  SELECT start AS t, seats AS delta FROM sample\n  UNION ALL SELECT end, -seats FROM sample\n)\nSELECT t, SUM(delta) AS change,\n       SUM(SUM(delta)) OVER (ORDER BY t) AS occupied\nFROM edges GROUP BY t ORDER BY t;",
+        "question": "Which times show the same occupancy of five?",
+        "choices": [
+          "2 and 4",
+          "1 and 2",
+          "4 and 6"
+        ],
+        "correct": 0,
+        "why": "The inner sum combines changes at one time. The window adds those totals in order. Minute 4 changes the bookings but leaves the occupancy at five."
+      }
+    ],
+    "experiment": "Change the room filter from A to B. Check why two identical arrivals at minute 1 must both contribute."
+  },
+  "29": {
+    "concept": "What can you safely acknowledge?",
+    "intro": "A high successful offset can conceal a missed one. After discarding duplicate deliveries, compare each success with the next expected position.",
+    "steps": [
+      {
+        "title": "Read successful deliveries",
+        "source": "SELECT off, COUNT(*) AS copies\nFROM attempts WHERE part = 'A' AND ok = 1\nGROUP BY off ORDER BY off;",
+        "question": "Which successful offset was delivered twice?",
+        "choices": [
+          "7",
+          "8",
+          "10"
+        ],
+        "correct": 1,
+        "why": "The two successes at 8 occupy a single logical position. The log also contains success at 10 with no success at 9."
+      },
+      {
+        "title": "Start after the checkpoint",
+        "source": "SELECT DISTINCT a.off, c.last_ok\nFROM attempts a JOIN checkpoints c ON a.part = c.part\nWHERE a.part = 'A' AND a.ok = 1 AND a.off > c.last_ok\nORDER BY a.off;",
+        "question": "Which successful offsets remain?",
+        "choices": [
+          "7, 8 and 10",
+          "8 and 10",
+          "8, 9 and 10"
+        ],
+        "correct": 1,
+        "why": "The checkpoint already includes 7. DISTINCT collapses the two successes at 8, and 9 has only a failed attempt."
+      },
+      {
+        "title": "Compare with consecutive positions",
+        "source": "WITH done AS (\n  SELECT DISTINCT a.off, c.last_ok\n  FROM attempts a JOIN checkpoints c ON a.part = c.part\n  WHERE a.part = 'A' AND a.ok = 1 AND a.off > c.last_ok\n)\nSELECT off, last_ok + ROW_NUMBER() OVER (ORDER BY off) AS expected\nFROM done ORDER BY off;",
+        "question": "Which position was expected where offset 10 appears?",
+        "choices": [
+          "9",
+          "8",
+          "10"
+        ],
+        "correct": 0,
+        "why": "The second distinct success should be 7 + 2. Seeing 10 instead means a gap must be resolved before acknowledging that position."
+      }
+    ],
+    "experiment": "Change the filter from partition A to B. See how a failed attempt followed by success affects continuity."
+  },
+  "30": {
+    "concept": "One capture, several disputes",
+    "intro": "Payment amounts belong to payments. Dispute states belong to individual cases and can change over time. Follow one payment before aggregating across a merchant.",
+    "steps": [
+      {
+        "title": "See a repeated capture",
+        "source": "SELECT p.id, p.cents AS captured, d.id AS dispute, d.rev\nFROM pay p JOIN disputes d ON d.pid = p.id\nWHERE p.id = 1 AND d.ingest <= 5\nORDER BY d.id, d.rev;",
+        "question": "What would SUM of the displayed capture column give?",
+        "choices": [
+          "3,600 cents",
+          "900 cents",
+          "1,800 cents"
+        ],
+        "correct": 0,
+        "why": "The same 900-cent payment appears four times. Case x has two revisions and case y repeats its first revision."
+      },
+      {
+        "title": "Keep distinct case history",
+        "source": "SELECT DISTINCT id, rev, ingest, state\nFROM disputes WHERE pid = 1\nORDER BY id, rev;",
+        "question": "Which resolution arrives after the day 5 cutoff?",
+        "choices": [
+          "x is lost",
+          "x is opened",
+          "y is won"
+        ],
+        "correct": 2,
+        "why": "The duplicate delivery disappears, but both revisions of each dispute remain. The win on y arrives on day 6."
+      },
+      {
+        "title": "Rank only known revisions",
+        "source": "WITH known AS (\n  SELECT DISTINCT id, rev, state, cents\n  FROM disputes WHERE pid = 1 AND ingest <= 5\n)\nSELECT id, state, cents,\n       ROW_NUMBER() OVER (PARTITION BY id ORDER BY rev DESC) AS pos\nFROM known ORDER BY id, pos;",
+        "question": "Which statuses have position 1 on day 5?",
+        "choices": [
+          "x lost, y open",
+          "x open, y open",
+          "x lost, y won"
+        ],
+        "correct": 0,
+        "why": "Case x has a known loss of 200 cents. Case y still shows 100 cents open at that cutoff. Its later resolution cannot change what was known on day 5."
+      }
+    ],
+    "experiment": "Change ingest <= 5 to ingest <= 6. See which case is no longer open and why the other case stays unchanged."
+  }
+}

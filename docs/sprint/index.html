@@ -6,9 +6,11 @@
 <title>Interview practice · Daily Executor</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
-<script src="sync.js" defer></script>
-<script src="runner.js" defer></script>
-<script src="app.js" defer></script>
+<link rel="stylesheet" href="workshop.css?v=4">
+<script src="sync.js?v=4" defer></script>
+<script src="runner.js?v=4" defer></script>
+<script src="workshop.js?v=4" defer></script>
+<script src="app.js?v=4" defer></script>
 </head>
 <body>
 <header class="head">
@@ -46,7 +48,7 @@
   <p id="syncInfo"></p>
   <p id="trust" hidden>This browser stays signed in until you sign out or clear its data. Open the sprint home to resume your last day and block. Keep the companion running for cloud saves.</p>
   <p>Edits save in this browser immediately. When paired, checkpoints and five-minute saves send one batch of changes to your private GitHub repository. Clean saves only check for changes.</p>
-  <p>The 30-day tracker also syncs its status, scores, dates, four task checks and missed questions with Notion. Drafts and the 84-day course stay out of Notion.</p>
+  <p>The 30-day tracker also syncs its status, scores, dates, four task checks and missed questions with Notion. Challenge drafts are backed up in private GitHub. Scratchpad and walkthrough edits stay on this browser.</p>
   <details id="setup"><summary>Sign in with the GitHub account you use for DE</summary>
     <p>On your own computer, start the companion from the DE folder. It verifies your GitHub account, checks your private notebook and opens a one-time sign-in link. Use that tab to finish connecting.</p>
     <pre>python3 sync/start.py --pages</pre>
