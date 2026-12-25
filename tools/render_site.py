@@ -25,6 +25,9 @@ WS_CSS = asset('workspace.css')
 JUDGE_JS, CORE_JS, COMMUNITY_JS = inline_js('judge.js'), inline_js('workspace-core.js'), inline_js('community.js')
 RUNTIME_JS, WS_JS = inline_js('judge-runtime.js'), inline_js('workspace.js')
 PROBLEMS_JS = inline_js('problems.js')
+SYNC_JS = open(os.path.join(HERE, '..', 'docs', 'sprint', 'sync.js'), encoding='utf-8').read()
+if re.search(r'</script', SYNC_JS, re.I):
+    raise ValueError("Unsafe inline script")
 
 # The question bank (tools/problems -> tools/assets/problems.js). Each question is tied to one checkbox of its day.
 PROBLEMS = json.loads(asset('problems.js').split('=', 1)[1].rstrip().rstrip(';'))
@@ -324,7 +327,7 @@ def backup_panel():
     return '''
 <section id="backup" class="sec">
   <h2 class="sec-h"><span class="sec-n mono">10</span> STATE</h2>
-  <div class="sec-sub mono">PROGRESS LIVES IN THIS BROWSER / EXPORT BEFORE A REDEPLOY</div>
+  <div class="sec-sub mono">LOCAL FIRST / OPTIONAL PRIVATE GITHUB BACKUP</div>
   <div class="backup">
     <div class="bk-row">
       <button type="button" class="btn" id="btnExport">EXPORT STATE ↓</button>
@@ -354,6 +357,12 @@ def masthead():
       a build, one timed practice rep and a closed-book recall. A git commit is the checkpoint. The
       review loop is what keeps week 1 in your head in week 12.</p>
     <div class="mh-role mono" id="mhRole"></div>
+    <div style="display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-top:14px">
+      <a class="btn" href="sprint/">30-DAY INTERVIEW SPRINT &rarr;</a>
+      <button class="btn ghost" id="saveCheckpoint">SAVE CHECKPOINT</button>
+      <button class="btn ghost" id="restoreCheckpoint" hidden>RESTORE BACKUP</button>
+      <small class="mono" role="status" id="saveMessage">THIS BROWSER ONLY</small>
+    </div>
   </div>
   <div class="mh-r mono">
     <div class="mh-now">DAY {TODAY} / {TOTAL}</div>
@@ -1581,7 +1590,38 @@ JS = r'''
     // ships blank: no progress, no streak, day 1 -- ready for a stranger
     return {checks:{},log:{},rewards:{},star:{},started:today(),ws:WC.emptyWs()};
   }
-  function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+  function save(checkpoint){
+    try{
+      localStorage.setItem(KEY,JSON.stringify(S));
+      window.dispatchEvent(new CustomEvent('de:progress',{detail:{key:'tracker',checkpoint:!!checkpoint}}));
+    }catch(e){$('saveMessage').textContent='STORAGE FULL · EXPORT STATE'}
+  }
+  var sync=window.PracticeSync;
+  function checkpointMessage(){
+    var info=sync.summary();
+    $('saveMessage').textContent=info.message+(info.conflicts.length?' · Open sprint to resolve':'');
+    var remote=sync.get('classic','tracker'), play=sync.get('classic','playground');
+    try{
+      $('restoreCheckpoint').hidden=!info.paired||!!info.conflicts.length||
+        !((remote&&remote!==localStorage.getItem(KEY))||
+          (play&&play!==localStorage.getItem('daily-executor.playground')));
+    }catch(e){$('restoreCheckpoint').hidden=true}
+  }
+  window.addEventListener('practice:status',checkpointMessage);
+  window.addEventListener('practice:refresh',checkpointMessage);
+  $('saveCheckpoint').onclick=function(){
+    save(true); sync.flush('manual');
+    if(!sync.summary().paired)$('saveMessage').textContent='SAVED LOCALLY · OPEN SPRINT TO PAIR';
+  };
+  $('restoreCheckpoint').onclick=function(){
+    if(!confirm('Replace this browser’s 84-day tracker and playground with the most recent synced copy? Export your current work first.'))return;
+    try{
+      var remote=sync.get('classic','tracker'), play=sync.get('classic','playground');
+      if(remote)localStorage.setItem(KEY,remote);
+      if(play)localStorage.setItem('daily-executor.playground',play);
+      location.reload();
+    }catch(e){$('saveMessage').textContent='RESTORE FAILED · EXPORT STATE'}
+  };
   function on(k){return !!S.checks[k]}
 
   /* --------------------------------------------------------- scoring */
@@ -1845,7 +1885,7 @@ JS = r'''
     var k=cb.getAttribute('data-k'); if(!k)return;
     if(cb.checked){S.checks[k]=1; S.log[today()]=(S.log[today()]||0)+1}
     else delete S.checks[k];
-    save();
+    save(true);
     // mirror the tick into the twin box (console <-> log)
     document.querySelectorAll('input[data-k="'+k+'"]').forEach(function(o){
       if(o!==cb&&!o.disabled)o.checked=cb.checked;
@@ -1892,7 +1932,7 @@ JS = r'''
     var log={};
     for(var i=n-1;i>=1;i--){var dt=new Date();dt.setDate(dt.getDate()-i);log[stamp(dt)]=1}
     S={checks:checks,log:log,rewards:S.rewards||{},star:S.star||{},started:S.started,ws:S.ws};
-    save(); syncBoxes(); render(n); paint();
+    save(true); syncBoxes(); render(n); paint();
     return true;
   }
   function parseDay(text){
@@ -2183,12 +2223,12 @@ JS = r'''
     slot:function(key){var out=null; days.forEach(function(n){(D[n].probs||[]).forEach(function(p){if(p.key===key)out={id:p.id,key:p.key,cat:p.cat,bounty:p.bounty,day:n,review:!!p.review}})}); return out},
     ws:function(){return S.ws},
     // quiet=true saves without repainting the day cards (used for draft saves while typing)
-    setWs:function(w,quiet){S.ws=w; save(); if(!quiet)paint()},
+    setWs:function(w,quiet){S.ws=w; save(!quiet); if(!quiet)paint()},
     isOn:on,
     // an Accepted answer ticks the question's own box, the same way a click would
     tick:function(key){
       if(on(key))return;
-      S.checks[key]=1; S.log[today()]=(S.log[today()]||0)+1; save();
+      S.checks[key]=1; S.log[today()]=(S.log[today()]||0)+1; save(true);
       document.querySelectorAll('input[data-k="'+key+'"]').forEach(function(o){if(!o.disabled)o.checked=true});
       paint();
     },
@@ -2318,13 +2358,14 @@ def build():
 </dialog>
 <footer class="foot">
   <span>DAILY EXECUTOR <span class="sep">/</span> {TOTAL} DAYS <span class="sep">/</span> 12 WEEKS</span>
-  <span>STATE SAVES IN THIS BROWSER <span class="sep">/</span> EXPORT BEFORE A REDEPLOY</span>
+  <span>LOCAL STATE <span class="sep">/</span> PAIR FOR PRIVATE GITHUB BACKUP</span>
 </footer>
 <script>window.DAYS={data};</script>
 <script>{JUDGE_JS}</script>
 <script>{CORE_JS}</script>
 <script>{COMMUNITY_JS}</script>
 <script>{PROBLEMS_JS}</script>
+<script>{SYNC_JS}</script>
 <script>{JS}</script>
 <script>{PG_JS}</script>
 <script>{RUNTIME_JS}</script>
