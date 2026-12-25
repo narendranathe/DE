@@ -1,4 +1,10 @@
-# DE — 12-Week AI + Data Engineering Program
+# DE · Daily Executor
+
+**[30-day interview sprint](https://narendranathe.github.io/DE/sprint/)** · [84-day course](https://narendranathe.github.io/DE/) · [Connect private GitHub and Notion](sync/README.md)
+
+The 30-day track includes 60 runnable SQL and Python exercises, timed recall, low-level and high-level design, six mock interviews and a recovery project. Progress saves in your browser. Pair the companion to batch checkpoint changes, sync every five minutes and resume on another device.
+
+## 12-week AI + Data Engineering program
 
 A self-contained tracker for a 12-week AI + Data engineering program for interview prep.
 84 day-cards of two hours each, a daily ritual checklist, built-in spaced review, XP and streak

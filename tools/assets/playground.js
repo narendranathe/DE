@@ -393,7 +393,8 @@
   var saveT = null;
   function save() {
     clearTimeout(saveT);
-    saveT = setTimeout(function () { try { localStorage.setItem(KEY, JSON.stringify({ lang: S.lang, code: S.code })); } catch (e) {} }, 400);
+    saveT = setTimeout(function () { try { localStorage.setItem(KEY, JSON.stringify({ lang: S.lang, code: S.code }));
+      window.dispatchEvent(new CustomEvent('de:progress', { detail: { key: 'playground' } })); } catch (e) {} }, 400);
   }
 
   var ed = $('pgEd'), out = $('pgOut'), statusEl = $('pgStatus');
