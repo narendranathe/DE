@@ -1,0 +1,1476 @@
+[
+  {
+    "day": "01",
+    "title": "Keep every cinema",
+    "round": "LLD",
+    "question": "How can a right-side predicate erase a cinema from a LEFT JOIN?",
+    "answer": "The join creates a row with missing values for an unmatched cinema. WHERE then rejects its unknown paid-status comparison. Put eligibility in ON and count a non-null ticket key. COUNT(*) would count the padded row.",
+    "design": "Define paid_totals(cinemas, tickets). Give its input types, output grain and behavior for empty input, unknown cinemas and missing prices. Walk through two cinemas and one sale.",
+    "designKey": "Start one bucket per registered cinema, add eligible integer cents once per canonical ticket and surface orphan or invalid records. Empty cinema B must return zero. For the SQL exercise count a paid ticket with missing cents and contribute zero. For the settlement feed flag missing prices before any release.",
+    "twist": "The agent grouped by cinema name. Two venues are called Central.",
+    "twistKey": "Group by stable cinema ID and add the display label separately. Test same label, distinct IDs.",
+    "project": "Write the contract for a ticket ledger. A sells for 1,200 cents and B for 800. Support receives a note requesting a refund for A. Predict the total. Define a unique event ID, ticket ID and version. Store absolute net cents per ticket, with zero for a full refund. Notes are evidence only.",
+    "stretch": "Rebuild the SQL as a Python dictionary loop. Identify which loop plays the role of the outer join.",
+    "sql": {
+      "day": 1,
+      "title": "Keep every cinema",
+      "prompt": "Return cinema ID, paid ticket count and total paid cents for every cinema in ID order. Exclude refunds and unknown statuses. Count a paid ticket with a missing price, but add zero for it.",
+      "hint": "Which side of the join must survive when no paid ticket matches?",
+      "why": "Putting the status filter in ON keeps the empty cinema and the refund-only cinema. COUNT(t.id) counts real matches. COUNT(*) would count a padded row. How would you flag a missing price separately?",
+      "setup": "CREATE TABLE cinemas(id INTEGER PRIMARY KEY);\nCREATE TABLE tickets(id INTEGER PRIMARY KEY, cinema INT, status TEXT, cents INT);\nINSERT INTO cinemas VALUES (1),(2),(3),(4);\nINSERT INTO tickets VALUES\n (11,1,'paid',900),(12,1,'paid',NULL),(13,1,'refund',900),\n (14,2,'refund',400),(15,4,NULL,500);",
+      "solution": "SELECT c.id, COUNT(t.id) AS paid_count,\n       COALESCE(SUM(t.cents),0) AS paid_cents\nFROM cinemas c\nLEFT JOIN tickets t\n  ON t.cinema=c.id AND t.status='paid'\nGROUP BY c.id\nORDER BY c.id;",
+      "expected": [
+        [
+          1,
+          2,
+          900
+        ],
+        [
+          2,
+          0,
+          0
+        ],
+        [
+          3,
+          0,
+          0
+        ],
+        [
+          4,
+          0,
+          0
+        ]
+      ]
+    },
+    "python": {
+      "day": 1,
+      "title": "Find the first replay",
+      "prompt": "Read a stream of strings or None once. Ignore None and the empty string. Return the first ID you encounter twice, or None. For A, B, B, A return B. Stop as soon as you know.",
+      "hint": "What must you remember before seeing the next ID? Trace the moment B arrives again.",
+      "why": "A set holds every valid ID already seen. Check membership before insertion. With k items read and u unique valid IDs, expected work is O(k) and space O(u) for bounded IDs. A list scan can turn quadratic.",
+      "starter": "def solve(ids):\n    pass",
+      "solution": "def solve(ids):\n    seen = set()\n    for event in ids:\n        if event and event in seen:\n            return event\n        if event:\n            seen.add(event)\n    return None",
+      "tests": "assert solve(iter([\"A\",\"B\",\"B\",\"A\"])) == \"B\"\nassert solve([None,\"\",None,\"\",\"a\",\"A\"]) is None\nassert solve([\"0\",\"0\"]) == \"0\"\nassert solve([]) is None"
+    }
+  },
+  {
+    "day": "02",
+    "title": "Missing, zero or unknown?",
+    "round": "LLD",
+    "question": "What happens to an unseen key in a set, a dict and a SQL anti-join?",
+    "answer": "Membership is false in the set. Direct dictionary indexing raises KeyError and get can supply a default. A correlated NOT EXISTS keeps the outer row when no match exists. A NULL in a NOT IN list can make a nonmatch unknown.",
+    "design": "Design parse_record(raw) with explicit outcomes for accepted, missing, malformed and duplicate records. Which caller needs each outcome?",
+    "designKey": "Return a typed event or a reason with source position. Reject blank IDs. Preserve zero for a refund and distinguish an absent field from an explicit null. Leave duplicate checks to stateful processing.",
+    "twist": "Python accepts True where you expected an integer number of cents.",
+    "twistKey": "Booleans subclass int. Use an exact integer type check or reject bool explicitly and test true, zero and a missing field.",
+    "project": "Write sample JSON lines for a sale, a full refund and a note. Financial events require positive integer versions. Notes require text and a ticket reference. Test True as cents, an empty ID and a batch with one invalid line. Decide what readers see when validation fails.",
+    "stretch": "Review a generated expression like value or default. Produce two valid false-like values it corrupts.",
+    "sql": {
+      "day": 2,
+      "title": "Customers without purchases",
+      "prompt": "Return customer IDs with no paid order, ascending. Anonymous orders have NULL customer IDs. Explain what breaks if someone writes NOT IN.",
+      "hint": "Try evaluating 2 NOT IN (1,NULL) using SQL’s three truth values.",
+      "why": "A correlated existence test stops caring once any qualifying row matches. A NULL in a NOT IN subquery can turn an otherwise true test into UNKNOWN, which WHERE discards. What index would support the lookup?",
+      "setup": "CREATE TABLE customers(id INTEGER PRIMARY KEY);\nCREATE TABLE orders(customer INT, status TEXT);\nINSERT INTO customers VALUES (1),(2),(3);\nINSERT INTO orders VALUES (1,'paid'),(1,'paid'),(NULL,'paid'),(2,'void');",
+      "solution": "SELECT c.id\nFROM customers c\nWHERE NOT EXISTS (\n  SELECT 1 FROM orders o\n  WHERE o.customer=c.id AND o.status='paid'\n)\nORDER BY c.id;",
+      "expected": [
+        [
+          2
+        ],
+        [
+          3
+        ]
+      ]
+    },
+    "python": {
+      "day": 2,
+      "title": "Count missing values separately",
+      "prompt": "Return a pair of a frequency dictionary and the number of missing values. Only None is missing. For [0, None, 0] return ({0: 2}, 1). Inputs contain integers, strings and None.",
+      "hint": "Test identity with None. What happens if you test truthiness on zero?",
+      "why": "The dictionary stores one running total per distinct present value. The missing counter stays separate. Expected time O(n), space O(u) for u distinct keys. A truthiness check also drops empty strings.",
+      "starter": "def solve(values):\n    pass",
+      "solution": "def solve(values):\n    counts = {}\n    missing = 0\n    for value in values:\n        if value is None:\n            missing += 1\n        else:\n            counts[value] = counts.get(value, 0) + 1\n    return counts, missing",
+      "tests": "assert solve([0,None,0]) == ({0:2},1)\nassert solve([\"\",None,\"a\",\"\"]) == ({\"\":2,\"a\":1},1)\nassert solve([]) == ({},0)\nassert solve([None,None]) == ({},2)"
+    }
+  },
+  {
+    "day": "03",
+    "title": "When a join doubles revenue",
+    "round": "HLD",
+    "question": "One ticket has two notes and three adjustments. How many joined rows, and where is the fix?",
+    "answer": "Six rows arise when both child tables join independently by ticket. Aggregate each child to one row per ticket first. SUM(DISTINCT amount) loses legitimate equal amounts.",
+    "design": "Sketch a daily report over 80 million tickets, 160 million notes and 12,000 venues. Choose join strategies and point to the first plan statistic you would inspect.",
+    "designKey": "Declare each input grain, reduce notes to ticket IDs or counts, project needed columns and inspect estimated versus actual cardinality. An indexed lookup can suit a selective driver. Hash the smaller eligible relation when it fits. Compare with sort-merge on ordered or large inputs.",
+    "twist": "One venue produces 45% of all tickets.",
+    "twistKey": "Compare task sizes and tail latency. Preaggregate per ticket or partial key before moving rows. Broadcasting a tiny dimension can save a shuffle but will not repair a many-to-many join.",
+    "project": "Separate money from support data. Write a test where two notes point to one sale and the financial total stays at 2,000 cents.",
+    "stretch": "Draw a physical plan with and without aggregation. Estimate rows carried across each edge.",
+    "sql": {
+      "day": 3,
+      "title": "Stop the fanout",
+      "prompt": "Return order ID, gross cents and net cents after all credits in ID order, including orders without lines. Repeated amounts are legitimate transactions.",
+      "hint": "Write down the grain of each child table before joining.",
+      "why": "Two lines joined to two credits create four rows. Reducing each side to one row per order prevents inflation. SUM(DISTINCT cents) would collapse both legitimate 500-cent lines. What happens with a credit-only order?",
+      "setup": "CREATE TABLE orders(id INTEGER PRIMARY KEY);\nCREATE TABLE lines(oid INT, cents INT);\nCREATE TABLE credits(oid INT, cents INT);\nINSERT INTO orders VALUES (1),(2),(3);\nINSERT INTO lines VALUES (1,500),(1,500),(2,300);\nINSERT INTO credits VALUES (1,100),(1,50);",
+      "solution": "WITH l AS (\n  SELECT oid,SUM(cents) AS gross FROM lines GROUP BY oid\n), c AS (\n  SELECT oid,SUM(cents) AS credit FROM credits GROUP BY oid\n)\nSELECT o.id, COALESCE(l.gross,0) AS gross,\n       COALESCE(l.gross,0)-COALESCE(c.credit,0) AS net\nFROM orders o\nLEFT JOIN l ON l.oid=o.id\nLEFT JOIN c ON c.oid=o.id\nORDER BY o.id;",
+      "expected": [
+        [
+          1,
+          1000,
+          850
+        ],
+        [
+          2,
+          300,
+          300
+        ],
+        [
+          3,
+          0,
+          0
+        ]
+      ]
+    },
+    "python": {
+      "day": 3,
+      "title": "Match two ledger lines",
+      "prompt": "Find two distinct indices in an ascending list of integer cents that sum to target. Return the smallest left index and then the largest possible right index, or None. [1,2,2,3] with 4 gives (0,3).",
+      "hint": "Which endpoint cannot possibly work when the current sum is too small?",
+      "why": "A too-small sum eliminates the left value even with its largest partner. A too-large sum eliminates the right value. Each move shrinks the interval. O(n) time, O(1) extra space. Sorting unordered data would require tracking original indices.",
+      "starter": "def solve(amounts, target):\n    pass",
+      "solution": "def solve(amounts, target):\n    lo, hi = 0, len(amounts) - 1\n    while lo < hi:\n        total = amounts[lo] + amounts[hi]\n        if total == target:\n            return lo, hi\n        if total < target:\n            lo += 1\n        else:\n            hi -= 1\n    return None",
+      "tests": "assert solve([1,2,2,3],4) == (0,3)\nassert solve([2,2],4) == (0,1)\nassert solve([-5,-4,0,1,6],2) == (1,4)\nassert solve([2],4) is None\nassert solve([],0) is None"
+    }
+  },
+  {
+    "day": "04",
+    "title": "Which version wins?",
+    "round": "LLD",
+    "question": "Can ROW_NUMBER prove which of two conflicting changes is true?",
+    "answer": "It selects one row. Correctness needs a trustworthy version order and a conflict policy. RANK may retain tied winners. Resolve or quarantine same-version disagreements before choosing the current row.",
+    "design": "Implement the interface apply(current, event) for absolute ticket state. Specify equal ID, old version, same-version conflict, valid advance and deletion behavior.",
+    "designKey": "Record event identity with its payload, reject reuse with changed content and track the highest accepted version per ticket. Keep evidence for historical conflicts. A terminal deletion carries a version so old records cannot resurrect the key.",
+    "twist": "An agent drops deletion rows before ranking the stream.",
+    "twistKey": "Rank the complete history first, then hide a winning tombstone from serving. Keep the version fence for replay. The lab models refunds with zero, which remains a visible state.",
+    "project": "Implement a pure reducer in your own file. Apply a sale for A, its duplicate and then its refund. Replay the old sale. Verify that A still has zero net cents.",
+    "stretch": "Explain why adding an arbitrary event ID to ORDER BY can make the answer repeatable yet wrong.",
+    "sql": {
+      "day": 4,
+      "title": "Latest change wins",
+      "prompt": "Build the current account view. Higher version wins, then higher source sequence. Each (account, version, seq) is unique. D deletes a key. Return live account and balance in account order.",
+      "hint": "Should you discard deletes before or after choosing the winner?",
+      "why": "Ranking all changes first prevents an older value from resurfacing after a delete. Sequence must reflect an agreed source order. What would you do if two records shared the same ordering key but disagreed?",
+      "setup": "CREATE TABLE changes(acct TEXT, version INT, seq INT, op TEXT, balance INT);\nINSERT INTO changes VALUES\n ('A',2,4,'U',80),('A',1,8,'U',40),('A',2,5,'U',70),\n ('B',1,1,'U',20),('B',2,2,'D',NULL),('C',1,3,'U',0);",
+      "solution": "WITH ranked AS (\n  SELECT *, ROW_NUMBER() OVER (\n    PARTITION BY acct ORDER BY version DESC, seq DESC\n  ) AS rn\n  FROM changes\n)\nSELECT acct,balance FROM ranked\nWHERE rn=1 AND op<>'D'\nORDER BY acct;",
+      "expected": [
+        [
+          "A",
+          70
+        ],
+        [
+          "C",
+          0
+        ]
+      ]
+    },
+    "python": {
+      "day": 4,
+      "title": "Keep the winning version",
+      "prompt": "Each tuple has (key, version, offset, value). Higher version wins, then higher offset. Equal ranks have identical payloads. A winning None deletes its key. Return the live dictionary. A delete at v3 followed by v2 stays deleted.",
+      "hint": "Where must a tombstone live while you scan older events?",
+      "why": "Retain the best rank even for deleted keys. Filtering deletes too early resurrects stale data. Expected O(n) time, O(u) space for u keys including tombstones. A real CDC store must retain the winning rank across batches.",
+      "starter": "def solve(events):\n    pass",
+      "solution": "def solve(events):\n    best = {}\n    for key, version, offset, value in events:\n        rank = (version, offset)\n        if key not in best or rank > best[key][0]:\n            best[key] = rank, value\n    return {k: v for k, (_, v) in best.items() if v is not None}",
+      "tests": "assert solve([(\"a\",3,1,None),(\"a\",2,9,5)]) == {}\nassert solve([(\"a\",2,4,0),(\"a\",2,1,7),(\"a\",2,4,0)]) == {\"a\":0}\nassert solve([(\"x\",1,0,None),(\"x\",2,0,\"ok\")]) == {\"x\":\"ok\"}\nassert solve([]) == {}"
+    }
+  },
+  {
+    "day": "05",
+    "title": "Follow the bytes",
+    "round": "HLD",
+    "question": "How can a query read only two columns of a wide Parquet file?",
+    "answer": "Footer metadata locates column chunks within row groups. Projection avoids other chunks. Suitable statistics can exclude row groups if a predicate cannot match. Filesystem partition pruning is another decision.",
+    "design": "A ten-column, 100 GB dataset has equal compressed column sizes. A report needs two columns in one of ten equal days. Estimate reads with and without date pruning. Draw the file layout.",
+    "designKey": "Idealized reads fall from 100 GB to about 20 GB with projection and to 2 GB when partition pruning selects one day. Include predicate columns. Verify bytes read, metadata and file-open time. Check the actual distribution of compressed sizes.",
+    "twist": "Files arrive at one per second and each is 4 KB.",
+    "twistKey": "That is 86,400 files a day. Measure listing and open overhead. Compact bounded time ranges behind a new snapshot and preserve late arrivals during the swap.",
+    "project": "Draw a raw JSONL layout and a proposed analytical projection for the ticket stream. Specify day partition, selected fields and evidence that would justify compaction. Keep the local version simple.",
+    "stretch": "Estimate reads if the text column alone consumes 70 GB. State the extra information needed for an exact figure.",
+    "sql": {
+      "day": 5,
+      "title": "Running totals with ties",
+      "prompt": "Return event ID, account balance immediately after that event, and balance after the entire minute. Order output by account, minute and ID. Within a minute process smaller IDs first.",
+      "hint": "One frame needs unique ordering. The other must group peers together.",
+      "why": "ROWS advances one physical row at a time in the chosen order. RANGE through CURRENT ROW includes every peer with the same minute. Why would adding id to the second ordering change the answer?",
+      "setup": "CREATE TABLE ledger(id INTEGER PRIMARY KEY, acct TEXT, minute INT, delta INT);\nINSERT INTO ledger VALUES (2,'A',5,-3),(1,'A',5,10),(3,'A',6,1),(4,'B',5,7);",
+      "solution": "SELECT id,\n  SUM(delta) OVER (\n    PARTITION BY acct ORDER BY minute,id\n    ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW\n  ) AS after_event,\n  SUM(delta) OVER (\n    PARTITION BY acct ORDER BY minute\n    RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW\n  ) AS after_minute\nFROM ledger ORDER BY acct,minute,id;",
+      "expected": [
+        [
+          1,
+          10,
+          7
+        ],
+        [
+          2,
+          7,
+          7
+        ],
+        [
+          3,
+          8,
+          8
+        ],
+        [
+          4,
+          7,
+          7
+        ]
+      ]
+    },
+    "python": {
+      "day": 5,
+      "title": "Measure the busiest minute",
+      "prompt": "Given nondecreasing integer arrival seconds, return the maximum count in any window (t−60, t]. Include duplicates. [0,0,59,60] gives 3. Explain which endpoints count.",
+      "hint": "Move the left boundary until every remaining timestamp is strictly newer than t−60.",
+      "why": "Both indices only advance. Every item enters and leaves at most once, giving O(n) time and O(1) extra space on a list. A one-pass iterator needs a queue of current timestamps.",
+      "starter": "def solve(times):\n    pass",
+      "solution": "def solve(times):\n    left = peak = 0\n    for right, now in enumerate(times):\n        while times[left] <= now - 60:\n            left += 1\n        peak = max(peak, right - left + 1)\n    return peak",
+      "tests": "assert solve([0,0,59,60]) == 3\nassert solve([0,60,120]) == 1\nassert solve([]) == 0\nassert solve([1,1,1,1]) == 4"
+    }
+  },
+  {
+    "day": "06",
+    "title": "Read a slow query plan",
+    "round": "HLD",
+    "question": "Why might a scan beat a lookup even with an index?",
+    "answer": "If a predicate matches most rows, scattered lookups may cost more than a sequential scan. Check selectivity, ordering, covering columns, statistics and actual page access before recommending an index.",
+    "design": "A report filters by cinema and time, then orders newest first. Design a composite index. Show the plan when 0.1% versus 95% of rows qualify and explain write cost.",
+    "designKey": "Try (cinema_id, event_time) for equality followed by a range. Use a half-open time bound. Inspect the plan on representative data and include index maintenance in the trade-off. Tiny fixtures may scan.",
+    "twist": "An agent wraps event_time in a date function and the plan changes.",
+    "twistKey": "A plain time index may no longer support the lookup. Compute the range bounds in advance or justify an expression index. Check the timezone at midnight.",
+    "project": "Use the provided index to run EXPLAIN QUERY PLAN on your SQL. In a separate scratch copy compare a run without that CREATE INDEX line. Record what you observe and what you still cannot infer about distributed execution.",
+    "stretch": "Compare an indexed point query with a broad scan. Explain why one warm run is weak evidence.",
+    "sql": {
+      "day": 6,
+      "title": "An indexable day",
+      "prompt": "Return IDs for tenant 7 on January 1, 2027 UTC, in timestamp then ID order. Values are normalized ISO UTC text. Keep the timestamp search indexable. Compare EXPLAIN QUERY PLAN with date(ts) filtering.",
+      "hint": "Use equality on the first index column followed by a half-open interval on the next.",
+      "why": "An exclusive upper bound includes fractional seconds and avoids double-counting midnight. Wrapping ts in date() can prevent a plain index range search on ts. A tiny fixture may still scan. What changes for a local business day?",
+      "setup": "CREATE TABLE events(id INTEGER PRIMARY KEY, tenant INT, ts TEXT);\nCREATE INDEX by_time ON events(tenant,ts,id);\nINSERT INTO events VALUES\n (1,7,'2027-01-01 00:00:00'),(2,7,'2027-01-01 23:59:59.999'),\n (3,7,'2027-01-02 00:00:00'),(4,8,'2027-01-01 10:00:00');",
+      "solution": "SELECT id FROM events\nWHERE tenant=7\n  AND ts>='2027-01-01 00:00:00'\n  AND ts<'2027-01-02 00:00:00'\nORDER BY ts,id;",
+      "expected": [
+        [
+          1
+        ],
+        [
+          2
+        ]
+      ]
+    },
+    "python": {
+      "day": 6,
+      "title": "Resume after a checkpoint",
+      "prompt": "Return the first index whose offset strictly exceeds the checkpoint, or len(offsets) if none does. Offsets are sorted and may repeat. [2,5,5,8] with 5 gives 3. Write the binary search yourself.",
+      "hint": "Keep the candidate interval half-open. Which side should receive an equal offset?",
+      "why": "Everything before lo has been processed and everything at or beyond hi exceeds the checkpoint. Halving the gap costs O(log n) time with O(1) space. In production bisect_right encodes this rule.",
+      "starter": "def solve(offsets, checkpoint):\n    pass",
+      "solution": "def solve(offsets, checkpoint):\n    lo, hi = 0, len(offsets)\n    while lo < hi:\n        mid = (lo + hi) // 2\n        if offsets[mid] <= checkpoint:\n            lo = mid + 1\n        else:\n            hi = mid\n    return lo",
+      "tests": "assert solve([2,5,5,8],5) == 3\nassert solve([1,1],1) == 2\nassert solve([],4) == 0\nassert solve([2,4],1) == 0"
+    }
+  },
+  {
+    "day": "07",
+    "title": "Mock 1 · Box office close",
+    "round": "Mock",
+    "question": "A single reducer takes 14 minutes while the median takes 20 seconds. What do you inspect?",
+    "answer": "Compare input bytes, spill, key frequencies, retries and machine health. Skew is plausible. More partitions alone cannot divide one dominant key. Preaggregate, split a hot key safely or broadcast a suitable dimension.",
+    "design": "HLD round. Deliver a paid-ticket report for 500 venues within five minutes of close. Two venues send late corrections. Draw the data flow, estimate peak volume and explain the serving contract.",
+    "designKey": "Ask for tickets per venue, peak concentration and allowed restatements. At 2,000 per venue that is 1 million records. Processing all in 300 seconds takes about 3,334 per second before headroom. Publish a named version and mark incomplete venues.",
+    "twist": "A support join doubles yesterday’s total 30 seconds before release.",
+    "twistKey": "Block promotion, preserve the previous snapshot, isolate the first join with changed cardinality and compare ticket-level totals after the repair. State who receives the update.",
+    "project": "Compare rebuilding the two-ticket ledger with applying one changed ticket. Explain the output grain, run a replay test and report measured work separately from any speedup you expect at scale. Give the explanation in 90 seconds.",
+    "stretch": "Redo the weakest timed block with fresh numbers. Explain your reasoning in under two minutes.",
+    "sql": {
+      "day": 7,
+      "title": "Cinema settlement",
+      "prompt": "Return each cinema’s top film by net cents after refunds. Amounts are signed. Keep all first-place ties, even when the winning net is negative. An empty cinema gets NULL film and zero cents. Sort by cinema then film.",
+      "hint": "First define the competition grain. Rank at that grain and restore the full cinema list.",
+      "why": "Ranking individual sales would crown the largest ticket. RANK over film totals preserves tied winners. Filtering rank in the join retains cinema 3. How would you choose exactly one winner deterministically?",
+      "setup": "CREATE TABLE cinemas(id INTEGER PRIMARY KEY);\nCREATE TABLE sales(cinema INT, film TEXT, cents INT);\nINSERT INTO cinemas VALUES (1),(2),(3);\nINSERT INTO sales VALUES\n (1,'A',900),(1,'A',-300),(1,'B',600),(1,'C',550),\n (2,'B',-20),(2,'C',-60);",
+      "solution": "WITH totals AS (\n  SELECT cinema,film,SUM(cents) AS net\n  FROM sales GROUP BY cinema,film\n), ranked AS (\n  SELECT *,RANK() OVER (\n    PARTITION BY cinema ORDER BY net DESC\n  ) AS place FROM totals\n)\nSELECT c.id,r.film,COALESCE(r.net,0) AS cents\nFROM cinemas c LEFT JOIN ranked r\n  ON r.cinema=c.id AND r.place=1\nORDER BY c.id,r.film;",
+      "expected": [
+        [
+          1,
+          "A",
+          600
+        ],
+        [
+          1,
+          "B",
+          600
+        ],
+        [
+          2,
+          "B",
+          -20
+        ],
+        [
+          3,
+          null,
+          0
+        ]
+      ]
+    },
+    "python": {
+      "day": 7,
+      "title": "Mock · Find a balanced subledger",
+      "prompt": "Count contiguous nonempty slices of signed ledger changes that sum to target. [2,−2,2] with target 2 gives 3. Defend your algorithm when many changes are zero.",
+      "hint": "Compare the current prefix sum with every earlier prefix. What frequency should the empty prefix start with?",
+      "why": "An earlier prefix equal to current minus target defines one valid start. Count before updating to exclude empty slices. Negative changes defeat monotone windows. Expected O(n) time and O(n) space.",
+      "starter": "def solve(changes, target):\n    pass",
+      "solution": "def solve(changes, target):\n    freq = {0: 1}\n    total = answer = 0\n    for change in changes:\n        total += change\n        answer += freq.get(total - target, 0)\n        freq[total] = freq.get(total, 0) + 1\n    return answer",
+      "tests": "assert solve([2,-2,2],2) == 3\nassert solve([0,0,0],0) == 6\nassert solve([],0) == 0\nassert solve([-2,-1,-2],-3) == 2"
+    }
+  },
+  {
+    "day": "08",
+    "title": "Who counts as active?",
+    "round": "HLD",
+    "question": "Can two accurate dashboards disagree on active customers?",
+    "answer": "Yes. Purchasing in the last 30 days and holding a valid entitlement now describe different populations. Name each measure, owner, time boundary and refund policy. A customer can satisfy either, both or neither.",
+    "design": "Product wants active subscribers. Finance wants paying customers. Interview both, then model a dashboard as of a chosen UTC cutoff. Write a tiny truth table that forces an agreement.",
+    "designKey": "Separate effective subscription intervals from settled transactions. Count distinct customers at a fixed cutoff. A trial user can be entitled with no purchase and an expired user may have paid last week. Specify how future refunds revise historical reports.",
+    "twist": "An agent asks for active users without naming a definition.",
+    "twistKey": "Return the available metric names, owners and freshness. Ask which decision the number supports before running a query. Record the definition version used.",
+    "project": "Draft two versioned metric definitions for net ticket cents and unresolved refund requests. Write one row where the request exists and the money is unchanged.",
+    "stretch": "Act as the product lead for five minutes. Challenge what a cancellation at midnight does to both counts.",
+    "sql": {
+      "day": 8,
+      "title": "Two meanings of active",
+      "prompt": "Day 31 has just started. Return each customer ID, a 0/1 product flag for login on days 1–30, and a 0/1 finance flag for positive net paid cents on those days. Refunds are negative. Sort by ID.",
+      "hint": "Separate the observation window from the two definitions.",
+      "why": "Existence and positive net value answer different business questions. Customer 1 logged in but received a full refund. Who owns the definition if cancellations arrive next month?",
+      "setup": "CREATE TABLE customers(id INTEGER PRIMARY KEY);\nCREATE TABLE activity(cid INT, day INT, kind TEXT, cents INT);\nINSERT INTO customers VALUES (1),(2),(3),(4);\nINSERT INTO activity VALUES\n (1,1,'login',0),(1,2,'pay',90),(1,30,'refund',-90),\n (2,0,'login',0),(2,30,'pay',50),(3,31,'login',0);",
+      "solution": "SELECT c.id,\n  MAX(CASE WHEN a.kind='login' THEN 1 ELSE 0 END) AS product_active,\n  CASE WHEN SUM(CASE WHEN a.kind IN ('pay','refund')\n                     THEN a.cents ELSE 0 END)>0\n       THEN 1 ELSE 0 END AS finance_active\nFROM customers c LEFT JOIN activity a\n  ON a.cid=c.id AND a.day>=1 AND a.day<31\nGROUP BY c.id ORDER BY c.id;",
+      "expected": [
+        [
+          1,
+          1,
+          0
+        ],
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          3,
+          0,
+          0
+        ],
+        [
+          4,
+          0,
+          0
+        ]
+      ]
+    },
+    "python": {
+      "day": 8,
+      "title": "Unify active subscription periods",
+      "prompt": "Merge overlapping or touching valid half-open integer intervals. Return sorted tuples without changing the input. Drop zero-length intervals. [(5,8),(1,5),(3,4)] gives [(1,8)].",
+      "hint": "After sorting, only the last merged interval can still grow.",
+      "why": "Take the larger end so nested intervals cannot shrink coverage. Sorting dominates at O(n log n) time and O(n) space. With ordered input the scan can emit a finished range immediately.",
+      "starter": "def solve(intervals):\n    pass",
+      "solution": "def solve(intervals):\n    out = []\n    for start, end in sorted(intervals):\n        if start == end:\n            continue\n        if out and start <= out[-1][1]:\n            out[-1] = out[-1][0], max(out[-1][1], end)\n        else:\n            out.append((start, end))\n    return out",
+      "tests": "assert solve([(5,8),(1,5),(3,4)]) == [(1,8)]\nassert solve([(0,0),(1,2),(3,6)]) == [(1,2),(3,6)]\nassert solve([(1,9),(2,3)]) == [(1,9)]\nassert solve([]) == []"
+    }
+  },
+  {
+    "day": "09",
+    "title": "History without overlaps",
+    "round": "LLD",
+    "question": "Why use half-open validity intervals in a type 2 dimension?",
+    "answer": "The old interval ends at t, excluding t. Its successor begins at t, including t. A fact at the boundary matches exactly one version. A missing end can represent an open interval. Test gaps and overlaps explicitly.",
+    "design": "Design a versioned price lookup effective_at(ticket_type, t). A late price correction splits a historical interval. Specify keys, lookup behavior and how to protect prior reporting.",
+    "designKey": "Keep a stable business key and one surrogate per interval. Split the affected interval inside a transaction. Assert at most one match per timestamp, then identify facts whose resolved key would change. Agree on restatement before rewriting.",
+    "twist": "The code stays the same but the description changes.",
+    "twistKey": "Decide whether to retain the historical description or correct it in place. If a ticket category was mislabeled, locate purchases in the affected interval and verify each resolves to one correct description after the repair.",
+    "project": "Sketch release, event and ticket keys in your lab. Give A two versions and write an as-of lookup test using a prior release ID. Distinguish version order from wall-clock time.",
+    "stretch": "Present the ticket-category repair in 90 seconds. Explain which historical sales change, how to validate their references and when to issue a restatement.",
+    "sql": {
+      "day": 9,
+      "title": "Plans at purchase time",
+      "prompt": "Return order ID and the customer’s plan valid at purchase, sorted by ID. Each plan’s start is inclusive and end exclusive. NULL end means still open. Preserve unmatched orders. Assume no overlaps, then explain how to test that assumption.",
+      "hint": "Make both time boundaries part of the join condition.",
+      "why": "Joining to today’s plan rewrites history. A left join keeps unknown history visible. Test the result by grouping on order ID and looking for more than one match. Why can a latest-row shortcut conceal bad data?",
+      "setup": "CREATE TABLE orders(id INTEGER PRIMARY KEY, cid INT, day INT);\nCREATE TABLE plans(cid INT, start_day INT, end_day INT, plan TEXT);\nINSERT INTO plans VALUES (1,2,7,'free'),(1,7,NULL,'pro');\nINSERT INTO orders VALUES (1,1,1),(2,1,6),(3,1,7),(4,2,9);",
+      "solution": "SELECT o.id,p.plan\nFROM orders o LEFT JOIN plans p\n  ON p.cid=o.cid AND p.start_day<=o.day\n AND (p.end_day IS NULL OR o.day<p.end_day)\nORDER BY o.id;",
+      "expected": [
+        [
+          1,
+          null
+        ],
+        [
+          2,
+          "free"
+        ],
+        [
+          3,
+          "pro"
+        ],
+        [
+          4,
+          null
+        ]
+      ]
+    },
+    "python": {
+      "day": 9,
+      "title": "Audit nested transactions",
+      "prompt": "Validate a stream of (action, name) pairs. A begin pushes a name. A commit or rollback must close the most recent open name. Unknown actions, wrong names or unclosed scopes fail. Opening A then B and closing A fails.",
+      "hint": "Which unfinished transaction can close next?",
+      "why": "The stack is precisely the set of open scopes in nesting order. Expected work is O(n) for bounded names, space O(d) for nesting depth d. A counter misses crossed names.",
+      "starter": "def solve(tokens):\n    pass",
+      "solution": "def solve(tokens):\n    stack = []\n    for action, name in tokens:\n        if action == \"begin\":\n            stack.append(name)\n        elif action in (\"commit\", \"rollback\"):\n            if not stack or stack.pop() != name:\n                return False\n        else:\n            return False\n    return not stack",
+      "tests": "assert solve([(\"begin\",\"A\"),(\"begin\",\"B\"),(\"commit\",\"A\")]) is False\nassert solve([(\"begin\",\"A\"),(\"begin\",\"B\"),(\"rollback\",\"B\"),(\"commit\",\"A\")]) is True\nassert solve([(\"commit\",\"A\")]) is False\nassert solve([(\"begin\",\"A\")]) is False\nassert solve([]) is True"
+    }
+  },
+  {
+    "day": "10",
+    "title": "What did we know at close?",
+    "round": "HLD",
+    "question": "How does an event effective yesterday but received today affect a historical answer?",
+    "answer": "Effective time places it in yesterday’s business state. Observation time determines when a reporting system could include it. Publish both the original close and a labeled restatement when required.",
+    "design": "Design a finance report that can reproduce Friday’s close on Monday after weekend adjustments. Show how to answer both as-known and corrected questions.",
+    "designKey": "Keep effective_at, observed_at, stable identity and a release membership or cutoff. Pin close to a specific release and definition. Recompute affected dates and record a delta for recipients of the old close.",
+    "twist": "A source file arrives twice with distinct filenames.",
+    "twistKey": "A filename is a transport detail. Match event identity and payload, keep provenance for both deliveries and quarantine conflicts. Recompute only affected keys.",
+    "project": "Initialize a durable ledger in SQLite with an empty release 0, immutable release records and one pointer marking the current release. Verify a fresh store opens at 0 and reopening it preserves the selected ID.",
+    "stretch": "Draw the two time axes for one corrected sale and write a question that each axis alone cannot answer.",
+    "sql": {
+      "day": 10,
+      "title": "What we knew at close",
+      "prompt": "Reconstruct sales for business days 1–3 twice, using data available by ingest day 3 and by day 6 inclusive. Event day never changes. Highest available revision per sale wins. Return cutoff and total cents ordered by cutoff.",
+      "hint": "Filter by knowledge time before ranking revisions for each report.",
+      "why": "A late event can belong to an earlier business day. Ranking all revisions first would erase sale A from the original report. If a correction can move a sale to another business day, when should you filter event day?",
+      "setup": "CREATE TABLE sales(id TEXT, rev INT, event_day INT, ingest_day INT, cents INT);\nINSERT INTO sales VALUES\n ('A',1,1,1,50),('A',2,1,5,40),('B',1,2,4,30),\n ('C',1,3,3,20),('D',1,4,4,60);",
+      "solution": "WITH cuts(cut) AS (VALUES(3),(6)), ranked AS (\n  SELECT cut,s.*,ROW_NUMBER() OVER (\n    PARTITION BY cut,id ORDER BY rev DESC\n  ) AS rn\n  FROM cuts JOIN sales s ON s.ingest_day<=cut\n)\nSELECT cut,SUM(cents) AS total FROM ranked\nWHERE rn=1 AND event_day BETWEEN 1 AND 3\nGROUP BY cut ORDER BY cut;",
+      "expected": [
+        [
+          3,
+          70
+        ],
+        [
+          6,
+          90
+        ]
+      ]
+    },
+    "python": {
+      "day": 10,
+      "title": "Sessionize interleaved customers",
+      "prompt": "Read (user, minute) visits in global time order. Start a new session when the gap from that user’s previous visit exceeds gap. Return session counts by user. For a at 0, 30 and 61 with gap 30 return {'a': 2}.",
+      "hint": "Keep a last timestamp for each user. Does a visit in an existing session move that timestamp?",
+      "why": "Always refresh the last visit. Otherwise a long busy session splits by age. Expected O(n) time, O(u) space. Discuss how late events could bridge two sessions and force a correction.",
+      "starter": "def solve(visits, gap):\n    pass",
+      "solution": "def solve(visits, gap):\n    last, counts = {}, {}\n    for user, now in visits:\n        if user not in last or now - last[user] > gap:\n            counts[user] = counts.get(user, 0) + 1\n        last[user] = now\n    return counts",
+      "tests": "assert solve([(\"a\",0),(\"a\",30),(\"a\",61)],30) == {\"a\":2}\nassert solve([(\"a\",0),(\"b\",5),(\"a\",8),(\"a\",15)],10) == {\"a\":1,\"b\":1}\nassert solve([(\"x\",5),(\"x\",5)],0) == {\"x\":1}\nassert solve([],30) == {}"
+    }
+  },
+  {
+    "day": "11",
+    "title": "Events that bridge sessions",
+    "round": "LLD",
+    "question": "A new event arrives between two sessions. Can a previously correct count fall?",
+    "answer": "Yes. If adjacent gaps are now inside the session limit, the new event joins both sessions. A system that only appends counts cannot express the merge. Revise previous output or issue a compensating change.",
+    "design": "Write a Sessionizer interface for events per customer. Change the SQL rule for this design. Use a new session for gaps of 30 minutes or more. Demonstrate events at 0 and 40 followed by 20. Handle exact equality.",
+    "designKey": "Sort by event time and stable ID. Both new gaps are 20 minutes, so two sessions become one. A gap of exactly 30 opens a session. Bound streaming state by lateness policy and retain a repair path.",
+    "twist": "The late row arrives after state eviction.",
+    "twistKey": "Send it to a repair queue with customer and time range. Rebuild the affected neighborhood from durable history and upsert the corrected result under a new revision.",
+    "project": "Implement a JSONL iterator. Simulate out-of-order rows within a batch. Ensure batch-end validation can resolve a referenced ticket that appears after the note.",
+    "stretch": "Compare a full sort with an ordered input stream. State the effect on memory, latency and repair complexity.",
+    "sql": {
+      "day": 11,
+      "title": "Session boundaries",
+      "prompt": "A gap strictly greater than 30 minutes starts a session within a user. Return user, session number starting at 1, start minute, end minute and event count, sorted by user and session. IDs break ties.",
+      "hint": "Use one window to find boundaries and another to accumulate them.",
+      "why": "Session membership depends on the previous event. A gap of exactly 30 stays in the same session. How can one late event merge two previously separate sessions?",
+      "setup": "CREATE TABLE clicks(id INTEGER PRIMARY KEY, uid TEXT, minute INT);\nINSERT INTO clicks VALUES (1,'A',0),(2,'A',30),(3,'A',61),(4,'A',61),(5,'B',9);",
+      "solution": "WITH gaps AS (\n  SELECT *,minute-LAG(minute) OVER (\n    PARTITION BY uid ORDER BY minute,id\n  ) AS gap FROM clicks\n), labeled AS (\n  SELECT *,SUM(CASE WHEN gap IS NULL OR gap>30 THEN 1 ELSE 0 END)\n    OVER (PARTITION BY uid ORDER BY minute,id\n          ROWS UNBOUNDED PRECEDING) AS session\n  FROM gaps\n)\nSELECT uid,session,MIN(minute),MAX(minute),COUNT(*)\nFROM labeled GROUP BY uid,session ORDER BY uid,session;",
+      "expected": [
+        [
+          "A",
+          1,
+          0,
+          30,
+          2
+        ],
+        [
+          "A",
+          2,
+          61,
+          61,
+          2
+        ],
+        [
+          "B",
+          1,
+          9,
+          9,
+          1
+        ]
+      ]
+    },
+    "python": {
+      "day": 11,
+      "title": "Rank the costliest queries",
+      "prompt": "Read an unsorted iterator of integer costs once. Return the k largest costs descending with duplicates. Keep at most k candidates. For [4,9,2,9] and k=2 return [9,9]. A nonpositive k gives [].",
+      "hint": "Which of the current winners should be the cheapest to remove?",
+      "why": "A min-heap exposes the weakest winner. For m = min(n,k) and positive k, time is O(n log(m+1)) including final ordering and space O(m). Sorting everything needs all input in memory.",
+      "starter": "def solve(costs, k):\n    pass",
+      "solution": "def solve(costs, k):\n    from heapq import heappush, heappushpop\n    if k <= 0:\n        return []\n    heap = []\n    for cost in costs:\n        if len(heap) < k:\n            heappush(heap, cost)\n        else:\n            heappushpop(heap, cost)\n    return sorted(heap, reverse=True)",
+      "tests": "assert solve(iter([4,9,2,9]),2) == [9,9]\nassert solve([3,7],5) == [7,3]\nassert solve([8],0) == []\nassert solve([],2) == []"
+    }
+  },
+  {
+    "day": "12",
+    "title": "Reconcile at the right grain",
+    "round": "HLD",
+    "question": "What can a perfectly balanced grand total hide?",
+    "answer": "Two offsetting errors, a swapped customer or identical duplicates in both sources can leave the total unchanged. Compare identities and amounts at the business grain before summarizing.",
+    "design": "Design daily settlement checks for a cinema chain. Cover records missing from either source, duplicates and late files. Decide what must block publication.",
+    "designKey": "Validate uniqueness before joining. Compare both key sets, currency and absolute net cents per ticket at the same cutoff. Classify timing differences separately and isolate disputed partitions. Track age and amount at risk.",
+    "twist": "Settlement is six hours late but operations wants a live number.",
+    "twistKey": "Expose a provisional release to permitted consumers and keep settled reporting pinned. Define an expiry, owner and escalation when settlement exceeds the agreed delay.",
+    "project": "Write a function that compares ticket balances to settlement. Test A=1,200 and B=800 against A=800 and B=1,200. The totals match and the comparison must fail.",
+    "stretch": "Design a compact mismatch report with only identifiers, expected, observed, cutoff and owner. Explain how a rerun avoids duplicate alerts.",
+    "sql": {
+      "day": 12,
+      "title": "Ledger reconciliation",
+      "prompt": "Return only mismatched transaction IDs, internal total and bank total, sorted by ID. Aggregate split postings. A missing side appears as NULL and must be flagged even if the other side totals zero. Amounts are always present.",
+      "hint": "Create a complete set of keys before comparing totals.",
+      "why": "A zero balance and no record mean different things. SQLite IS NOT compares across NULLs. In a different dialect, explain how IS DISTINCT FROM or explicit NULL checks would work.",
+      "setup": "CREATE TABLE internal(id TEXT, cents INT NOT NULL);\nCREATE TABLE bank(id TEXT, cents INT NOT NULL);\nINSERT INTO internal VALUES ('A',50),('A',20),('B',30),('C',0);\nINSERT INTO bank VALUES ('A',70),('B',20),('D',10);",
+      "solution": "WITH i AS (\n  SELECT id,SUM(cents) AS amt FROM internal GROUP BY id\n), b AS (\n  SELECT id,SUM(cents) AS amt FROM bank GROUP BY id\n), keys AS (SELECT id FROM i UNION SELECT id FROM b)\nSELECT k.id,i.amt,b.amt FROM keys k\nLEFT JOIN i ON i.id=k.id LEFT JOIN b ON b.id=k.id\nWHERE i.amt IS NOT b.amt ORDER BY k.id;",
+      "expected": [
+        [
+          "B",
+          30,
+          20
+        ],
+        [
+          "C",
+          0,
+          null
+        ],
+        [
+          "D",
+          null,
+          10
+        ]
+      ]
+    },
+    "python": {
+      "day": 12,
+      "title": "Stream totals without buffering",
+      "prompt": "Write a generator. Rows are (store, cents) grouped by store. Yield (store,total) at each boundary and at EOF. A single store with +5 and −5 must yield its zero total. Handle None as a valid store key.",
+      "hint": "How do you tell an unseen first row from a valid None key?",
+      "why": "Track a started flag and flush the last group explicitly. O(n) time and O(1) working space excluding output. The grouping guarantee lets us retire a store permanently.",
+      "starter": "def solve(rows):\n    pass",
+      "solution": "def solve(rows):\n    started = False\n    total = 0\n    for store, cents in rows:\n        if started and store != previous:\n            yield previous, total\n            total = 0\n        previous = store\n        started = True\n        total += cents\n    if started:\n        yield previous, total",
+      "tests": "assert list(solve(iter([(\"a\",5),(\"a\",-5),(\"b\",3)]))) == [(\"a\",0),(\"b\",3)]\nassert list(solve([])) == []\nassert list(solve([(None,7),(\"x\",1)])) == [(None,7),(\"x\",1)]\nassert next(solve([(\"z\",1)])) == (\"z\",1)"
+    }
+  },
+  {
+    "day": "13",
+    "title": "Two writers, one last seat",
+    "round": "LLD",
+    "question": "Can a transaction still permit a race on the last seat?",
+    "answer": "A read followed by a later write may race under common isolation levels. Encode the condition in the write or enforce a unique claim. Check the affected row count and retry the whole transaction when the engine aborts it.",
+    "design": "Design reserve(show, seat, request_id). Interleave two transactions for the same seat. Then explain a different case where two doctors each go off call after observing the other on duty.",
+    "designKey": "Use a unique show-seat claim and a durable request result. Lock or condition the state change. Write skew can cross different rows, so protect the shared invariant using a common lock or serializable execution with retries.",
+    "twist": "The commit succeeded but the client saw a timeout.",
+    "twistKey": "Retry the same request key and return its stored result. Keep an external fee behind a deduplicated outbox or processor idempotency key. Spell out which boundary is transactional.",
+    "project": "Implement current() and snapshot() with detached results. Sketch a conditional publish using the expected parent and identify where a second writer must be rejected.",
+    "stretch": "Give a two-transaction trace for dirty read, nonrepeatable read and write skew. Verify which ones your chosen engine prevents.",
+    "sql": {
+      "day": 13,
+      "title": "First-month retention",
+      "prompt": "Months are consecutive integers, with data complete through month 4. Cohort by first purchase month. Return cohort month, customer count and count returning in the very next month. Exclude immature cohorts and sort by cohort.",
+      "hint": "Keep one row per customer per month before joining.",
+      "why": "Repeated purchases must count once. A cohort that has no observation window would bias retention downward if counted as zero. How does left truncation of purchase history change the definition?",
+      "setup": "CREATE TABLE buys(cid TEXT, month INT);\nINSERT INTO buys VALUES\n ('A',1),('A',2),('A',2),('B',1),('B',3),\n ('C',2),('C',4),('D',3),('D',4),('E',4);",
+      "solution": "WITH months AS (\n  SELECT DISTINCT cid,month FROM buys\n), firsts AS (\n  SELECT cid,MIN(month) AS cohort FROM months GROUP BY cid\n)\nSELECT f.cohort,COUNT(*) AS customers,COUNT(m.cid) AS retained\nFROM firsts f LEFT JOIN months m\n  ON f.cid=m.cid AND m.month=f.cohort+1\nWHERE f.cohort<4\nGROUP BY f.cohort ORDER BY f.cohort;",
+      "expected": [
+        [
+          1,
+          2,
+          1
+        ],
+        [
+          2,
+          1,
+          0
+        ],
+        [
+          3,
+          1,
+          1
+        ]
+      ]
+    },
+    "python": {
+      "day": 13,
+      "title": "Look up a price as of purchase",
+      "prompt": "Given (minute, price) revisions sorted by minute and a list of purchase minutes, return the effective price at each purchase in its input order. The last revision at a tied minute wins. Before the first, return None. [(3,5),(3,6)] at [2,3] gives [None,6].",
+      "hint": "Find the insertion position after all equal revision times, then step back.",
+      "why": "Right bisection includes same-time revisions. Guard the negative index. For n revisions and q purchases, O(n + q log(n+1) + q) time, O(n) extra space plus output. Sorted purchases permit a linear merge.",
+      "starter": "def solve(history, purchases):\n    pass",
+      "solution": "def solve(history, purchases):\n    from bisect import bisect_right\n    times = [t for t, price in history]\n    answer = []\n    for t in purchases:\n        i = bisect_right(times, t)\n        answer.append(history[i - 1][1] if i else None)\n    return answer",
+      "tests": "assert solve([(3,5),(3,6)],[2,3]) == [None,6]\nassert solve([(1,0),(4,9)],[8,2,0,4]) == [9,0,None,9]\nassert solve([],[7]) == [None]\nassert solve([(3,4)],[]) == []"
+    }
+  },
+  {
+    "day": "14",
+    "title": "Mock 2 · Subscription dispute",
+    "round": "Mock",
+    "question": "What three facts must an as-of query state before it can be trusted?",
+    "answer": "Name the entity grain, the effective cutoff and what was known at the reporting cutoff. Also verify the time zone and how corrections or overlapping intervals are handled.",
+    "design": "LLD round. A customer renews at midnight, cancels retroactively and retries the renewal after a timeout. Design the classes, state transitions, storage constraints and tests for eligibility.",
+    "designKey": "Use an immutable command ID, a versioned interval history and an explicit entitlement policy with an injected clock. Handle repeated command IDs, stale expected versions and concurrent edits. Test exactly at midnight and the retroactive split.",
+    "twist": "Finance disputes yesterday’s published revenue while product accepts today’s entitlement.",
+    "twistKey": "Preserve yesterday’s release and identify the delta to a corrected release. Assign a metric owner and show how to explain the difference with one customer trace.",
+    "project": "Draw the ledger’s state transitions from memory and test a refund with no earlier sale. Explain in 90 seconds how product and finance could agree on the handling of orphan refunds before shipping a change.",
+    "stretch": "Redo the design as a five-minute conversation with a nontechnical stakeholder. Ask them to approve two concrete examples.",
+    "sql": {
+      "day": 14,
+      "title": "Subscription history audit",
+      "prompt": "Intervals cover [start, end) within each account. Return each offending row ID and either 'gap' or 'overlap' compared with all earlier coverage in start then ID order. NULL end means open forever. Days are positive and below 1000000. Sort output by ID.",
+      "hint": "Can the previous interval end earlier than an interval two rows back?",
+      "why": "A running maximum over prior rows keeps nested coverage visible. LAG alone would classify row 3 as a gap. Why does the upper bound used for an open end require a domain guarantee?",
+      "setup": "CREATE TABLE terms(id INTEGER PRIMARY KEY, acct TEXT, start INT, end INT);\nINSERT INTO terms VALUES\n (1,'A',1,10),(2,'A',2,3),(3,'A',4,6),(4,'A',10,12),\n (5,'A',14,NULL),(6,'A',18,19),(7,'B',4,9);",
+      "solution": "WITH covered AS (\n  SELECT *,MAX(COALESCE(end,1000000)) OVER (\n    PARTITION BY acct ORDER BY start,id\n    ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING\n  ) AS prior_end FROM terms\n)\nSELECT id,CASE WHEN start<prior_end THEN 'overlap' ELSE 'gap' END\nFROM covered WHERE start<>prior_end ORDER BY id;",
+      "expected": [
+        [
+          2,
+          "overlap"
+        ],
+        [
+          3,
+          "overlap"
+        ],
+        [
+          5,
+          "gap"
+        ],
+        [
+          6,
+          "overlap"
+        ]
+      ]
+    },
+    "python": {
+      "day": 14,
+      "title": "Mock · Size the worker pool",
+      "prompt": "Given unsorted positive-duration jobs (start,end) over half-open integer intervals, return peak concurrent workers and earliest minute of that peak. Each job needs one worker. [(0,5),(2,4),(4,7)] gives (2,2). Empty input gives (0,None).",
+      "hint": "Replace each interval with two changes. What if a job ends as another starts?",
+      "why": "Aggregate changes by minute before evaluating counts. A strict improvement preserves the first peak. Time O(n + u log u) and space O(u) for u distinct endpoints. Expanding every minute scales with duration.",
+      "starter": "def solve(jobs):\n    pass",
+      "solution": "def solve(jobs):\n    from collections import Counter\n    delta = Counter()\n    for start, end in jobs:\n        delta[start] += 1\n        delta[end] -= 1\n    active = peak = 0\n    when = None\n    for t in sorted(delta):\n        active += delta[t]\n        if active > peak:\n            peak, when = active, t\n    return peak, when",
+      "tests": "assert solve([(0,5),(2,4),(4,7)]) == (2,2)\nassert solve([(5,8),(1,5)]) == (1,1)\nassert solve([(3,7),(3,7)]) == (2,3)\nassert solve([]) == (0,None)"
+    }
+  },
+  {
+    "day": "15",
+    "title": "Where to commit a cursor",
+    "round": "LLD",
+    "question": "What goes wrong if you record progress before writing results?",
+    "answer": "A crash can make uncommitted work look finished. Writing first and acknowledging later invites duplicates after a crash. Atomically commit progress with output where possible, or give the sink durable idempotency keys and replay safely.",
+    "design": "Define read_after(cursor), stage(batch) and commit(parent, changes, cursor). Simulate a crash between every pair. Give a precise retry rule for each outcome.",
+    "designKey": "Track a source position per partition and advance only through contiguous committed work. Persist accepted IDs with their effects. On restart compare expected parent and use durable state to decide whether a batch was already applied.",
+    "twist": "Two events share a timestamp and an older event arrives tomorrow.",
+    "twistKey": "Use an ordered source cursor with a stable tie-break or a CDC log position. Business time can go backward. A lookback window mitigates late delivery only within its assumed bound.",
+    "project": "Implement event-ID checks and validate the incoming record before mutating a candidate snapshot. Re-deliver identical input twice and then change one amount under the same ID.",
+    "stretch": "Draw a crash matrix for before write, after write and after acknowledgement. Give an invariant for each row.",
+    "sql": {
+      "day": 15,
+      "title": "A safe high-water mark",
+      "prompt": "Read the next two event IDs, ingest ticks and sequence numbers after committed cursor (5,2), in cursor order. The source appends in strictly increasing (tick,seq) order. Event time can move backward. Name the next cursor.",
+      "hint": "Rows can share an ingest tick. Compare the entire cursor.",
+      "why": "Advance to (6,1) only after both outputs are durable, ideally in the same transaction. A tick-only cursor drops ID 3. What if the source later inserts a row behind the committed cursor?",
+      "setup": "CREATE TABLE events(id INT, tick INT, seq INT, event_time INT,\n PRIMARY KEY(tick,seq));\nINSERT INTO events VALUES (1,5,1,4),(2,5,2,5),(3,5,3,2),(4,6,1,1),(5,6,2,5);",
+      "solution": "SELECT id,tick,seq FROM events\nWHERE tick>5 OR (tick=5 AND seq>2)\nORDER BY tick,seq LIMIT 2;",
+      "expected": [
+        [
+          3,
+          5,
+          3
+        ],
+        [
+          4,
+          6,
+          1
+        ]
+      ]
+    },
+    "python": {
+      "day": 15,
+      "title": "Apply a batch exactly once in memory",
+      "prompt": "Input is a dictionary of ID to signed cents already applied, current balance and (ID, cents) events. Return a new (seen, balance). Skip identical retries. On any ID with conflicting cents return None. Leave inputs untouched. Starting at 0, x +4 twice gives 4.",
+      "hint": "What state must remain unchanged if the final item fails?",
+      "why": "Stage a copy so a late conflict discards the entire candidate. With s prior IDs and n deliveries, expected time and space are O(s+n) worst case for size. Durable concurrency would require an atomic commit of IDs and balance.",
+      "starter": "def solve(seen, balance, batch):\n    pass",
+      "solution": "def solve(seen, balance, batch):\n    staged = seen.copy()\n    for key, amount in batch:\n        if key in staged:\n            if staged[key] != amount:\n                return None\n        else:\n            staged[key] = amount\n            balance += amount\n    return staged, balance",
+      "tests": "assert solve({},0,[(\"x\",4),(\"x\",4)]) == ({\"x\":4},4)\nassert solve({\"a\":1},1,[(\"b\",2),(\"a\",3)]) is None\nassert solve({},0,[(\"z\",0),(\"z\",-1)]) is None\nassert solve({\"a\":2},2,[(\"a\",2),(\"b\",-3)]) == ({\"a\":2,\"b\":-3},-1)"
+    }
+  },
+  {
+    "day": "16",
+    "title": "How late is too late?",
+    "round": "HLD",
+    "question": "Does a watermark prove that no earlier events can arrive?",
+    "answer": "It estimates event-time progress. Triggers determine when output appears and allowed lateness affects how long state is kept. A past-due correction still needs an explicit business policy.",
+    "design": "Design five-minute revenue windows. Most records arrive within 90 seconds, a small tail arrives next day and one partition may be idle. Choose a latency target and a repair path.",
+    "designKey": "Separate preliminary from settled output. Define a watermark and an idle-input rule, estimate retained state and specify upserts or corrections. Send older events to durable repair with reconciliation. Measure both lag and late-event rate.",
+    "twist": "An idle partition wakes up with an hour of records.",
+    "twistKey": "Recheck the late path before enabling idle detection. Isolate its replay budget, label affected windows and reconcile against raw history to avoid silent loss.",
+    "project": "Implement the ticket version reducer and historical conflict checks. Deliver the refund for A at v2 before the sale at v1 in one batch. Verify final zero. Reject an orphan refund and a conflicting amount for a historical version.",
+    "stretch": "Estimate retained event count at 5,000 per second for two minutes, then two hours. Explain the difference between retaining rows and compact aggregate state.",
+    "sql": {
+      "day": 16,
+      "title": "Replay a batch",
+      "prompt": "Compute the next stored state from current state plus an at-least-once batch. Higher version wins. Same key and version always carry identical data. Keep delete markers as NULL values. Return key, version and value, sorted by key. Prove a second run is unchanged.",
+      "hint": "Can the same winner appear twice? Deduplicate before picking the highest version.",
+      "why": "The maximum version is unchanged by replaying identical rows. Keeping B’s delete version prevents an older update from resurrecting it. How could you limit this work to touched keys?",
+      "setup": "CREATE TABLE state(k TEXT, ver INT, val INT);\nCREATE TABLE batch(k TEXT, ver INT, val INT);\nINSERT INTO state VALUES ('A',3,8),('B',2,NULL),('D',1,6);\nINSERT INTO batch VALUES\n ('A',2,5),('A',4,9),('A',4,9),('B',1,7),('C',1,3);",
+      "solution": "WITH candidates AS (\n  SELECT * FROM state UNION SELECT * FROM batch\n), ranked AS (\n  SELECT *,ROW_NUMBER() OVER (\n    PARTITION BY k ORDER BY ver DESC\n  ) AS rn FROM candidates\n)\nSELECT k,ver,val FROM ranked WHERE rn=1 ORDER BY k;",
+      "expected": [
+        [
+          "A",
+          4,
+          9
+        ],
+        [
+          "B",
+          2,
+          null
+        ],
+        [
+          "C",
+          1,
+          3
+        ],
+        [
+          "D",
+          1,
+          6
+        ]
+      ]
+    },
+    "python": {
+      "day": 16,
+      "title": "Handle out-of-order arrivals",
+      "prompt": "Process event times in arrival order with nonnegative allowed delay. Before each arrival the watermark is max time seen so far minus delay. Reject only strictly earlier events. Return (accepted sorted ascending, rejected in arrival order). [8,5,6,12] with delay 2 gives ([6,8,12],[5]).",
+      "hint": "Use a heap for arrivals that could still be preceded by timely data. Flush pending items at end.",
+      "why": "The watermark only advances. Values at or below it may be emitted because future timely arrivals cannot be smaller. With b buffered events, O(n log(b+1)) time and O(b) workspace plus output. A time limit alone cannot bound arrival count.",
+      "starter": "def solve(times, delay):\n    pass",
+      "solution": "def solve(times, delay):\n    import heapq\n    pending, ready, late = [], [], []\n    watermark = float(\"-inf\")\n    for t in times:\n        if t < watermark:\n            late.append(t)\n            continue\n        watermark = max(watermark, t - delay)\n        heapq.heappush(pending, t)\n        while pending and pending[0] <= watermark:\n            ready.append(heapq.heappop(pending))\n    while pending:\n        ready.append(heapq.heappop(pending))\n    return ready, late",
+      "tests": "assert solve([8,5,6,12],2) == ([6,8,12],[5])\nassert solve([4,4,3],0) == ([4,4],[3])\nassert solve([],9) == ([],[])\nassert solve([9,2,1,6,7],3) == ([6,7,9],[2,1])"
+    }
+  },
+  {
+    "day": "17",
+    "title": "Keep order across partitions",
+    "round": "LLD",
+    "question": "If offset 8 succeeds before 7, what can you commit?",
+    "answer": "Assuming consecutive offsets and 6 committed, keep the contiguous frontier at 6 until 7 succeeds. Then advance through 8. Keep separate frontiers for separate partitions. Clarify last processed versus next to read.",
+    "design": "Specify a CheckpointTracker for four input partitions. Write state, method signatures, out-of-order completion behavior and a bound on outstanding completions.",
+    "designKey": "Use one contiguous frontier and a small pending set per partition. Ignore already committed offsets. Advance while the next offset is available. Stop dispatching when a gap exceeds the in-flight limit. Persist progress with output.",
+    "twist": "Your source compacts old records, so offsets are sparse.",
+    "twistKey": "Track the ordered positions actually delivered by that source, or its next-read tokens. Never wait for missing integers unless consecutive offsets are guaranteed by the contract.",
+    "project": "Implement publish for a private candidate. Check the expected parent under a write transaction, write the immutable release and switch the current pointer together. Exact replay must preserve the release ID.",
+    "stretch": "Draw two sequences of acknowledgements that yield the same final frontier. Explain memory use with a permanently stalled first item.",
+    "sql": {
+      "day": 17,
+      "title": "Detect version conflicts",
+      "prompt": "Flag any (key, version) carrying multiple distinct payloads. NULL is an explicit delete and counts as a distinct payload. Return key, version and variant count ordered by key then version.",
+      "hint": "What does COUNT(DISTINCT payload) omit?",
+      "why": "DISTINCT over rows keeps one NULL variant. COUNT(*) then counts that variant. Collapsing deletes into a string sentinel risks a collision. Would you block the whole publication or only the affected keys?",
+      "setup": "CREATE TABLE changes(k TEXT, ver INT, payload TEXT);\nINSERT INTO changes VALUES\n ('A',1,'ok'),('A',1,'ok'),('B',3,NULL),('B',3,'live'),\n ('C',2,NULL),('C',2,NULL),('D',1,'x'),('D',1,'y'),('D',2,'z');",
+      "solution": "WITH variants AS (\n  SELECT DISTINCT k,ver,payload FROM changes\n)\nSELECT k,ver,COUNT(*) AS variants\nFROM variants GROUP BY k,ver HAVING COUNT(*)>1\nORDER BY k,ver;",
+      "expected": [
+        [
+          "B",
+          3,
+          2
+        ],
+        [
+          "D",
+          1,
+          2
+        ]
+      ]
+    },
+    "python": {
+      "day": 17,
+      "title": "Merge partition iterators",
+      "prompt": "Implement a lazy k-way merge of sorted integer iterables. Yield (value, partition_index) in ascending pair order. For [[1,4],[1]] yield (1,0), (1,1), (4,0). Use a heap and advance only the winning iterator.",
+      "hint": "Keep a single frontier item per partition. How can ties avoid comparing iterator objects?",
+      "why": "Each smallest unseen value must be at a partition head. Index breaks ties consistently. Heap construction takes O(k), n emissions take O(n log(k+1)), and space stays O(k).",
+      "starter": "def solve(streams):\n    pass",
+      "solution": "def solve(streams):\n    import heapq\n    iters = [iter(s) for s in streams]\n    heap = []\n    for i, it in enumerate(iters):\n        value = next(it, None)\n        if value is not None:\n            heap.append((value, i))\n    heapq.heapify(heap)\n    while heap:\n        value, i = heapq.heappop(heap)\n        yield value, i\n        nxt = next(iters[i], None)\n        if nxt is not None:\n            heapq.heappush(heap, (nxt, i))",
+      "tests": "assert list(solve([[1,4],[1]])) == [(1,0),(1,1),(4,0)]\nassert list(solve([[],iter([0,0]),[-1]])) == [(-1,2),(0,1),(0,1)]\nassert list(solve([])) == []\nassert next(solve([[2],[3]])) == (2,0)"
+    }
+  },
+  {
+    "day": "18",
+    "title": "Stop a retry storm",
+    "round": "HLD",
+    "question": "How long does it take to drain 120,000 queued events at 3,000/s with 2,000/s still arriving?",
+    "answer": "Net drain is 1,000/s, so the ideal catch-up time is 120 seconds. If arrivals meet or exceed capacity, no finite catch-up time exists without changing the rates.",
+    "design": "A downstream store times out for 5% of writes. Design a worker pool with retries, tenant fairness, backpressure and an operator path to replay failures.",
+    "designKey": "Distinguish transient errors from invalid input. Bound in-flight work, use a retry budget and backoff with jitter, separate failed records with reasons and ownership, and monitor oldest age plus retry amplification. Keep writes idempotent.",
+    "twist": "A poison event blocks all later updates for its ticket.",
+    "twistKey": "Quarantine that key if order matters. Let independent keys advance only if progress tracking can represent the gap. Repair the bad record with provenance and release the backlog in version order.",
+    "project": "Interrupt a generator after one valid row and before the next. Ensure no partial release or note survived. Add a stale-writer test against the current pointer.",
+    "stretch": "Assume 2,000 events arrive each second and each causes 0.15 extra attempts on average. A worker pool handles 3,000 attempts per second. Estimate how long a queue of 120,000 pending attempts takes to clear with and without retries.",
+    "sql": {
+      "day": 18,
+      "title": "The oldest waiting job",
+      "prompt": "At minute 20, select one runnable job per queue. A ready job due by now is runnable, as is a leased job whose lease expires by now. Choose earliest enqueue time then smallest ID. Return queue, ID and waiting minutes sorted by queue.",
+      "hint": "Filter eligibility before ranking. A future retry cannot block a ready job.",
+      "why": "This SELECT only identifies candidates. Two workers can read the same row. Explain how a conditional update rechecking eligibility and a new lease token could prevent a stale worker from acknowledging a reassigned job.",
+      "setup": "CREATE TABLE jobs(id INTEGER PRIMARY KEY, q TEXT, enqueued INT,\n status TEXT, due INT, lease_end INT);\nINSERT INTO jobs VALUES\n (1,'A',1,'ready',22,NULL),(2,'A',3,'leased',4,20),\n (3,'A',3,'ready',3,NULL),(4,'B',4,'leased',4,25),\n (5,'B',5,'ready',20,NULL),(6,'C',2,'done',2,NULL);",
+      "solution": "WITH eligible AS (\n  SELECT *,ROW_NUMBER() OVER (\n    PARTITION BY q ORDER BY enqueued,id\n  ) AS rn FROM jobs\n  WHERE (status='ready' AND due<=20)\n     OR (status='leased' AND lease_end<=20)\n)\nSELECT q,id,20-enqueued AS wait FROM eligible\nWHERE rn=1 ORDER BY q;",
+      "expected": [
+        [
+          "A",
+          2,
+          17
+        ],
+        [
+          "B",
+          5,
+          15
+        ]
+      ]
+    },
+    "python": {
+      "day": 18,
+      "title": "Drain a bounded retry queue",
+      "prompt": "Each (ID, failures) fails that many times before success. Try each queued job once per turn. Send failed jobs to the tail until they use their positive attempt budget, then dead-letter them. Return (successes, dead) in completion order. With budget 2, A failing once and B never failing finish B then A.",
+      "hint": "What information travels with a retried item? Count the first attempt.",
+      "why": "A deque gives constant-time head removal and tail insertion. Only failed work re-enters. Worst-case time O(n × attempts), space O(n). Real workers need delayed retries and persisted attempt counts.",
+      "starter": "def solve(jobs, attempts):\n    pass",
+      "solution": "def solve(jobs, attempts):\n    from collections import deque\n    queue = deque((key, failures, 1) for key, failures in jobs)\n    ok, dead = [], []\n    while queue:\n        key, failures, turn = queue.popleft()\n        if failures == 0:\n            ok.append(key)\n        elif turn == attempts:\n            dead.append(key)\n        else:\n            queue.append((key, failures - 1, turn + 1))\n    return ok, dead",
+      "tests": "assert solve([(\"A\",1),(\"B\",0)],2) == ([\"B\",\"A\"],[])\nassert solve([(\"x\",2),(\"y\",1)],2) == ([\"y\"],[\"x\"])\nassert solve([(\"m\",1)],1) == ([],[\"m\"])\nassert solve([],1) == ([],[])"
+    }
+  },
+  {
+    "day": "19",
+    "title": "A note is evidence",
+    "round": "LLD",
+    "question": "What stops a support note that says “refund this” from moving money?",
+    "answer": "Only authenticated financial events may change the balance. Keep text in a separate path, attach it by stable keys and return provenance with a read-only result. Treat an extracted tag as a fallible signal.",
+    "design": "Design NoteIndex.add, find and explain for an agent. Include tenant scope, a ticket reference, release version and a fallback for missing evidence. Give one negative test.",
+    "designKey": "Store source ID, raw text reference, ticket ID and extraction version. Restrict retrieval before ranking, verify access again on returned items and cite the release. A note may suggest human review. The service has no financial write path.",
+    "twist": "The text says “do not refund” and the tagger still marks refund.",
+    "twistKey": "A substring matches both phrases. Preserve the original text, measure false positives on labeled notes and distinguish a mention from an actionable request. No tag can authorize a refund.",
+    "project": "Implement the note branch, case-insensitive tag and referential check at batch end. Test orphan notes, repeated IDs and the negation example. Assert the financial state is identical before and after notes.",
+    "stretch": "Compare keyword, embedding and hybrid retrieval on five invented notes. Define the relevant IDs before scoring precision and recall.",
+    "sql": {
+      "day": 19,
+      "title": "Link notes to incidents",
+      "prompt": "At incident time, attach the latest nonblank note from the same account within the prior 10 minutes, both endpoints included. Break ties by largest note ID. Return incident ID, note ID and trimmed text in incident order. Keep incidents with no matching note.",
+      "hint": "Keep time matching and text quality in the outer join, then rank per incident.",
+      "why": "Attaching today’s newest note can leak later information into an incident report. Keep the note ID for provenance. What if a note was written earlier but arrived after the investigation?",
+      "setup": "CREATE TABLE incidents(id INTEGER PRIMARY KEY, acct TEXT, ts INT);\nCREATE TABLE notes(id INTEGER PRIMARY KEY, acct TEXT, ts INT, body TEXT);\nINSERT INTO incidents VALUES (1,'A',20),(2,'B',20),(3,'A',31);\nINSERT INTO notes VALUES\n (1,'A',10,'old'),(2,'A',10,' paid twice '),(3,'A',19,'  '),\n (4,'A',21,'fixed'),(5,'B',9,'late');",
+      "solution": "WITH matched AS (\n  SELECT i.id AS incident,n.id AS note,TRIM(n.body) AS body,\n    ROW_NUMBER() OVER (\n      PARTITION BY i.id ORDER BY n.ts DESC,n.id DESC\n    ) AS rn\n  FROM incidents i LEFT JOIN notes n\n    ON n.acct=i.acct AND n.ts BETWEEN i.ts-10 AND i.ts\n   AND TRIM(n.body)<>''\n)\nSELECT incident,note,body FROM matched\nWHERE rn=1 ORDER BY incident;",
+      "expected": [
+        [
+          1,
+          2,
+          "paid twice"
+        ],
+        [
+          2,
+          null,
+          null
+        ],
+        [
+          3,
+          4,
+          "fixed"
+        ]
+      ]
+    },
+    "python": {
+      "day": 19,
+      "title": "Build an inverted note index",
+      "prompt": "Input has (document_id, text) with string IDs. Extract maximal ASCII-letter runs, lowercase them and return a dictionary from token to sorted unique document IDs. Ignore None text. 'Refund! REFUND 42' in d1 contributes just one posting for refund.",
+      "hint": "Where can a set remove duplicates across repeated documents?",
+      "why": "Sets suppress repeated tokens per document and sorting stabilizes results. For C characters, P unique postings and D documents, expected time O(C + P log(D+1) + number of notes), with space for postings and vocabulary. Discuss how tokenization changes across languages.",
+      "starter": "def solve(notes):\n    pass",
+      "solution": "def solve(notes):\n    import re\n    from collections import defaultdict\n    index = defaultdict(set)\n    for doc, body in notes:\n        for match in re.finditer(r\"[A-Za-z]+\", body or \"\"):\n            index[match.group().lower()].add(doc)\n    return {word: sorted(ids) for word, ids in index.items()}",
+      "tests": "assert solve([(\"d1\",\"Refund! REFUND 42\")]) == {\"refund\":[\"d1\"]}\nassert solve([(\"b\",\"FOO-bar\"),(\"a\",\"foo\"),(\"b\",\"foo\")]) == {\"foo\":[\"a\",\"b\"],\"bar\":[\"b\"]}\nassert solve([(\"x\",None),(\"y\",\"42\")]) == {}\nassert solve([]) == {}"
+    }
+  },
+  {
+    "day": "20",
+    "title": "A release that can fail safely",
+    "round": "LLD",
+    "question": "Why can an additive schema change break a consumer?",
+    "answer": "A strict parser, positional decoder or SELECT * contract may reject or misread the new field. Check the actual consumer behavior and deploy compatible readers before sending a changed payload.",
+    "design": "Design a pull-request gate for a cents-to-decimal migration. Draw the order of tests, deploys and feature flags. Give the smallest example that would reveal a unit mismatch.",
+    "designKey": "Version the contract, add a distinct field with explicit units, test old and new readers on the same fixtures, run integration and replay tests then compare shadow output. Preserve the old route until backfill and rollback are proven.",
+    "twist": "All type checks pass but amounts are 100 times too high.",
+    "twistKey": "Check a known 1,200-cent sale against 12.00 in decimal units. Add independent settlement and ratio checks before promotion. Roll back the reader or writer that changed interpretation.",
+    "project": "Validate the full candidate before publication. Test a malformed batch, a reused event ID carrying a changed payload and two swapped ticket amounts whose total stays unchanged. List the CI commands and explain which failing test blocks each release.",
+    "stretch": "Explain how to revert code while preserving new data. Name any migration that would make a simple code rollback unsafe.",
+    "sql": {
+      "day": 20,
+      "title": "Quarantine malformed events",
+      "prompt": "Return only invalid event IDs and first rejection reason, in ID order. Check 'key' first for a missing or space-only key, 'schema' for anything except version 1, then 'amount' for a noninteger or negative amount. Numeric text fails. Use SQLite storage types.",
+      "hint": "Inspect typeof() before arithmetic. Remember NULL comparisons can yield UNKNOWN.",
+      "why": "Loose casts can turn malformed text into an apparently valid zero. The fixture leaves amount untyped to preserve raw values. How would you keep every reason per event and still reconcile input counts?",
+      "setup": "CREATE TABLE raw(id INTEGER PRIMARY KEY, k TEXT, v INT, amount);\nINSERT INTO raw VALUES\n (1,'A',1,0),(2,' ',2,-1),(3,'B',NULL,7),(4,'C',1,'42'),\n (5,'D',1,-1),(6,'E',1,NULL),(7,NULL,1,0);",
+      "solution": "WITH checked AS (\n  SELECT id,CASE\n    WHEN k IS NULL OR TRIM(k)='' THEN 'key'\n    WHEN v IS NULL OR v<>1 THEN 'schema'\n    WHEN typeof(amount)<>'integer' OR amount<0 THEN 'amount'\n  END AS reason FROM raw\n)\nSELECT id,reason FROM checked WHERE reason IS NOT NULL ORDER BY id;",
+      "expected": [
+        [
+          2,
+          "key"
+        ],
+        [
+          3,
+          "schema"
+        ],
+        [
+          4,
+          "amount"
+        ],
+        [
+          5,
+          "amount"
+        ],
+        [
+          6,
+          "amount"
+        ],
+        [
+          7,
+          "key"
+        ]
+      ]
+    },
+    "python": {
+      "day": 20,
+      "title": "Enforce a record contract",
+      "prompt": "Implement a validator class inside solve. For each input dictionary require a nonblank string id and strictly positive integer cents. Reject booleans. Ignore extra fields. Return (valid IDs unchanged, errors). An error is (zero-based index, first invalid field), checking id first. An empty dictionary fails id.",
+      "hint": "Separate the rule for one record from routing the batch. Is True an instance of int?",
+      "why": "Exact type comparison excludes booleans. One class owns field priority and can be tested separately after extraction. Time O(n + total ID length), output O(n) with temporary space for a stripped ID.",
+      "starter": "def solve(rows):\n    pass",
+      "solution": "def solve(rows):\n    class Contract:\n        def error(self, row):\n            key = row.get(\"id\")\n            if not isinstance(key, str) or not key.strip():\n                return \"id\"\n            cents = row.get(\"cents\")\n            if type(cents) is not int or cents <= 0:\n                return \"cents\"\n            return None\n\n    rule = Contract()\n    good, errors = [], []\n    for i, row in enumerate(rows):\n        field = rule.error(row)\n        if field is None:\n            good.append(row[\"id\"])\n        else:\n            errors.append((i, field))\n    return good, errors",
+      "tests": "assert solve([{},{\"id\":\"x\",\"cents\":True}]) == ([],[(0,\"id\"),(1,\"cents\")])\nassert solve([{\"id\":\" x \",\"cents\":1,\"new\":5},{\"id\":\" \",\"cents\":0}]) == ([\" x \"],[(1,\"id\")])\nassert solve([{\"id\":\"x\"},{\"id\":\"a\",\"cents\":0}]) == ([],[(0,\"cents\"),(1,\"cents\")])\nassert solve([]) == ([],[])"
+    }
+  },
+  {
+    "day": "21",
+    "title": "Mock 3 · Friday incident",
+    "round": "Mock",
+    "question": "Why can reverting a release leave external customers with the wrong answer?",
+    "answer": "Changing a pointer affects future reads. Cached results, exports, alerts and financial actions may already reflect the bad release. Identify affected consumers and repair each using its release history.",
+    "design": "Incident round. At Friday close, one valid-looking refund was applied to the wrong ticket. Walk through detection, containment, rollback, corrected replay and downstream communication. Define recovery time and tolerated data loss.",
+    "designKey": "Preserve the bad release for audit and pause affected consumers. Verify the previous release is suitable as a temporary fallback. Rebuild from a known input boundary, reconcile per ticket, replay twice and resume in stages. Distinguish recovery of service from fully corrected reporting.",
+    "twist": "A stale writer resumes after the head changed from release 1 to 2 and back to 1.",
+    "twistKey": "Expected parent ID alone can pass after this round trip. Include a monotonic generation or fencing token on every pointer change, including rollbacks. Reject the stale generation.",
+    "project": "Add rollback to the current release or one of its ancestors. Publish A and B as release 1. Simulate a valid-looking refund of B in release 2, then receive settlement showing A was refunded. Restore release 1 and issue a corrected release 3. Replay the correction. Report release IDs, totals, elapsed time and who needs a corrected answer.",
+    "stretch": "Change the incident to a missed maintenance window. A third of the venues fail to refresh before opening. Give a two-minute recovery plan with priority, checkpoints and the evidence needed to reopen reporting.",
+    "sql": {
+      "day": 21,
+      "title": "Rebuild the inventory",
+      "prompt": "Rebuild each SKU from opening stock and signed movements. Remove exact replays and keep the highest revision per (SKU, event). Tied revisions agree. Process winners by minute then event ID. Return SKU, closing units and lowest balance including opening, ordered by SKU. Include idle SKUs.",
+      "hint": "First resolve revisions, then compute a running balance and collapse to one row per SKU.",
+      "why": "The movement sum determines closing stock. Taking the maximum running balance would miss a later decline. A negative intermediate balance deserves review even when the close is positive. Where would you restart after a correction?",
+      "setup": "CREATE TABLE stock(sku TEXT PRIMARY KEY, opening INT);\nCREATE TABLE moves(sku TEXT, eid INT, rev INT, minute INT, delta INT);\nINSERT INTO stock VALUES ('A',5),('B',2),('C',9);\nINSERT INTO moves VALUES\n ('A',1,1,1,-2),('A',1,2,1,-6),('A',2,1,3,4),('A',2,1,3,4),\n ('B',1,1,2,5),('B',2,1,2,-3);",
+      "solution": "WITH ranked AS (\n  SELECT *,ROW_NUMBER() OVER (\n    PARTITION BY sku,eid ORDER BY rev DESC\n  ) AS rn FROM (SELECT DISTINCT * FROM moves)\n), balances AS (\n  SELECT s.sku,s.opening,COALESCE(m.delta,0) AS delta,\n    s.opening+SUM(COALESCE(m.delta,0)) OVER (\n      PARTITION BY s.sku ORDER BY m.minute,m.eid\n      ROWS UNBOUNDED PRECEDING\n    ) AS balance\n  FROM stock s LEFT JOIN ranked m ON s.sku=m.sku AND m.rn=1\n)\nSELECT sku,opening+SUM(delta),MIN(MIN(opening,balance))\nFROM balances GROUP BY sku,opening ORDER BY sku;",
+      "expected": [
+        [
+          "A",
+          3,
+          -1
+        ],
+        [
+          "B",
+          4,
+          2
+        ],
+        [
+          "C",
+          9,
+          9
+        ]
+      ]
+    },
+    "python": {
+      "day": 21,
+      "title": "Mock · Advance a safe checkpoint",
+      "prompt": "Offsets are consecutive integers. Given the highest contiguous committed offset and a stream of completed offsets, return the safe checkpoint after each completion. Completions can repeat or arrive out of order. From 4 with [6,6,5,8] return [4,4,6,6].",
+      "hint": "Can the maximum completed offset jump over a gap? Which completed offsets can you forget?",
+      "why": "Hold completions above the frontier. Each new contiguous offset is removed once, so expected time O(n), workspace O(number of pending offsets) plus output. One missing offset can cause unbounded pending state. Discuss backpressure.",
+      "starter": "def solve(committed, arrivals):\n    pass",
+      "solution": "def solve(committed, arrivals):\n    pending, result = set(), []\n    for offset in arrivals:\n        if offset > committed:\n            pending.add(offset)\n        while committed + 1 in pending:\n            committed += 1\n            pending.remove(committed)\n        result.append(committed)\n    return result",
+      "tests": "assert solve(4,[6,6,5,8]) == [4,4,6,6]\nassert solve(0,[3,2,1,2,4]) == [0,0,3,3,4]\nassert solve(-1,[0,0,2]) == [0,0,0]\nassert solve(1,[]) == []"
+    }
+  },
+  {
+    "day": "22",
+    "title": "The cost of 500 queries an hour",
+    "round": "HLD",
+    "question": "At 500 requests/hour, 80% cache hits, 2 GB per miss and $5 per decimal TB, what is scan spend?",
+    "answer": "100 misses scan 200 GB each hour. That is 0.2 TB × $5 = $1/hour. At 10× bytes per miss it becomes $10/hour. These are hypothetical scan charges. Add token, fixed and egress costs separately.",
+    "design": "An agent receives 500 requests per hour under a $4 hourly scan budget. A cache miss scans 20 GB at $5 per decimal TB. Design admission control and a freshness policy. Calculate the maximum misses and define a fallback when the budget runs out.",
+    "designKey": "Each miss costs $0.10, so allow 40 per hour, requiring at least 92% hits at 500 requests if every request must be served. Precompute common metrics or decline expensive queries. Reserve estimated spend before execution, reconcile actual spend and cap parallelism.",
+    "twist": "All 500 requests arrive in the first minute.",
+    "twistKey": "The hourly average hides burst concurrency. Use per-tenant rate and concurrency limits, bounded queues, request coalescing and an explicit stale-data or refusal policy. Protect refresh work from read traffic.",
+    "project": "Model full snapshot writes versus changed-ticket writes at 1× and 10×. Separate measured local bytes from modeled cloud pricing. Identify the first cost that becomes unacceptable.",
+    "stretch": "At 500 requests per hour and 20 GB per miss, assume 92% hits. Add $0.002 per request in inference costs. Calculate total hourly spend and find the new minimum hit rate for an all-in $4 cap.",
+    "sql": {
+      "day": 22,
+      "title": "Spend at tenfold volume",
+      "prompt": "Estimate hourly cents by workload now and at 10× scanned GiB per miss. Requests and cache hits stay fixed. Each request costs 1 cent plus 2 cents per GiB on a miss. Return workload, current cost, projected cost and 0/1 for projected cost above 5000 cents. Sort by workload.",
+      "hint": "Separate the fixed request fee from the variable scan fee.",
+      "why": "The agent workload makes 500 requests but only 50 miss. Scaling the entire bill by ten would inflate fixed fees. Which assumption could fail if more data invalidates cached answers?",
+      "setup": "CREATE TABLE traffic(workload TEXT, requests INT, hits INT, gib_per_miss INT);\nINSERT INTO traffic VALUES ('agent',400,360,5),('agent',100,90,10),\n ('reports',10,0,12),('status',25,25,20);",
+      "solution": "WITH costs AS (\n  SELECT workload,SUM(requests) AS base,\n    SUM((requests-hits)*gib_per_miss*2) AS scan\n  FROM traffic GROUP BY workload\n)\nSELECT workload,base+scan AS current_cents,\n       base+10*scan AS projected_cents,\n       CASE WHEN base+10*scan>5000 THEN 1 ELSE 0 END AS over_budget\nFROM costs ORDER BY workload;",
+      "expected": [
+        [
+          "agent",
+          1100,
+          6500,
+          1
+        ],
+        [
+          "reports",
+          250,
+          2410,
+          0
+        ],
+        [
+          "status",
+          25,
+          25,
+          0
+        ]
+      ]
+    },
+    "python": {
+      "day": 22,
+      "title": "Rate-limit agent requests",
+      "prompt": "Process (tenant, second) in nondecreasing time order. Accept at most limit requests per tenant in (now−span, now]. Return booleans in arrival order. Rejections consume no quota. With limit 1 and span 5, a at 0,4,5 gives [True,False,True]. Assume span positive and limit nonnegative.",
+      "hint": "Keep accepted timestamps in one deque per tenant. Expire before checking capacity.",
+      "why": "Each accepted timestamp enters and exits once, yielding expected O(n) time. With u tenants, space O(u × (limit+1)) excluding output. Idle keys need cleanup in a service and parallel workers need coordinated admission.",
+      "starter": "def solve(requests, limit, span):\n    pass",
+      "solution": "def solve(requests, limit, span):\n    from collections import defaultdict, deque\n    queues = defaultdict(deque)\n    result = []\n    for tenant, now in requests:\n        q = queues[tenant]\n        while q and q[0] <= now - span:\n            q.popleft()\n        accepted = len(q) < limit\n        if accepted:\n            q.append(now)\n        result.append(accepted)\n    return result",
+      "tests": "assert solve([(\"a\",0),(\"a\",4),(\"a\",5)],1,5) == [True,False,True]\nassert solve([(\"b\",0),(\"a\",0),(\"b\",0)],1,2) == [True,True,False]\nassert solve([(\"a\",1)],0,3) == [False]\nassert solve([],1,1) == []"
+    }
+  },
+  {
+    "day": "23",
+    "title": "Latency beyond the average",
+    "round": "HLD",
+    "question": "Can you average each tenant’s p95 to get a global p95?",
+    "answer": "No. Percentiles depend on the combined distribution. Merge compatible histograms or compute over pooled observations, then state the quantile convention, interval and sample count.",
+    "design": "Design a service objective for 99% of eligible queries under two seconds over 30 days. Handle timeouts, stale responses and low-volume tenants. Define dashboard and page criteria.",
+    "designKey": "At 100,000 eligible requests there are 1,000 budgeted misses. Count timeouts explicitly. Track latency, errors, traffic and saturation alongside result age. Page on sustained user impact and show per-tenant tails.",
+    "twist": "The cache makes latency excellent while data is six hours stale.",
+    "twistKey": "Track freshness at the served release and define a separate freshness objective. A successful HTTP status alone does not establish a useful answer. Provide an as-of label or decline expired answers.",
+    "project": "Time repeated ledger lookups using a monotonic clock. Report sample count, median, nearest-rank p95 and machine context. Identify the workload and concurrency tests you would need to support a production objective.",
+    "stretch": "Work through 19 fast requests and one timeout. Explain how nearest-rank p95 can look healthy and why the timeout rate matters.",
+    "sql": {
+      "day": 23,
+      "title": "p95 by route",
+      "prompt": "For each route with measurements, return route, non-NULL sample size and nearest-rank p95 latency in milliseconds. Use the value at position ceil(0.95 × n), counting from one. Sort by route.",
+      "hint": "Integer arithmetic gives ceil(95n/100) as (95n+99)/100 in SQLite.",
+      "why": "At 20 observations, rank 19 excludes the single slowest result. At three it picks the maximum. Why would averaging hourly percentiles give a misleading daily SLO?",
+      "setup": "CREATE TABLE requests(route TEXT, ms INT);\nINSERT INTO requests VALUES\n ('A',1),('A',2),('A',3),('A',4),('A',5),('A',6),('A',7),('A',8),\n ('A',9),('A',10),('A',11),('A',12),('A',13),('A',14),('A',15),\n ('A',16),('A',17),('A',18),('A',19),('A',800),('A',NULL),\n ('B',12),('B',12),('B',35),('C',NULL);",
+      "solution": "WITH ranked AS (\n  SELECT route,ms,\n    ROW_NUMBER() OVER (PARTITION BY route ORDER BY ms) AS pos,\n    COUNT(*) OVER (PARTITION BY route) AS n\n  FROM requests WHERE ms IS NOT NULL\n)\nSELECT route,n,ms FROM ranked\nWHERE pos=(95*n+99)/100 ORDER BY route;",
+      "expected": [
+        [
+          "A",
+          20,
+          19
+        ],
+        [
+          "B",
+          3,
+          35
+        ]
+      ]
+    },
+    "python": {
+      "day": 23,
+      "title": "Evict the least recently used result",
+      "prompt": "Build an LRU cache with nonnegative capacity. Operations are ('put', key, integer) or ('get', key). Return only get results, using None for a miss. Both successful reads and writes refresh recency. With capacity 1, put a, put b, get a yields [None].",
+      "hint": "How can you combine key lookup with constant-time movement to the newest end?",
+      "why": "OrderedDict combines hashing and a linked order. Explicitly refresh existing keys on write. Expected O(n) total time and O(capacity) workspace plus output. A production key must encode access scope and data version.",
+      "starter": "def solve(capacity, operations):\n    pass",
+      "solution": "def solve(capacity, operations):\n    from collections import OrderedDict\n    cache, reads = OrderedDict(), []\n    for action, key, *values in operations:\n        if action == \"put\":\n            cache[key] = values[0]\n            cache.move_to_end(key)\n            if len(cache) > capacity:\n                cache.popitem(last=False)\n        else:\n            reads.append(cache.get(key))\n            if key in cache:\n                cache.move_to_end(key)\n    return reads",
+      "tests": "assert solve(1,[(\"put\",\"a\",1),(\"put\",\"b\",2),(\"get\",\"a\")]) == [None]\nassert solve(2,[(\"put\",\"a\",0),(\"put\",\"b\",2),(\"get\",\"a\"),(\"put\",\"c\",3),(\"get\",\"b\")]) == [0,None]\nassert solve(0,[(\"put\",\"a\",4),(\"get\",\"a\")]) == [None]\nassert solve(1,[(\"put\",\"x\",1),(\"put\",\"x\",5),(\"get\",\"x\")]) == [5]"
+    }
+  },
+  {
+    "day": "24",
+    "title": "Cache only authorized answers",
+    "round": "LLD",
+    "question": "What belongs in a cached answer’s identity besides the question?",
+    "answer": "Include tenant, effective permissions or policy version, metric definition, parameters, source snapshot and relevant model or prompt version. Reauthorize every read. A TTL does not guarantee correctness after a rollback.",
+    "design": "Define get_metric(principal, definition, filters, as_of) for a read-only agent. Include freshness, evidence, budget, caching and abstention. Draw a cache hit and a miss.",
+    "designKey": "Authorize the principal, resolve the metric and immutable release, normalize filters and gate cost. Cache only within an equivalent access scope. Return a value, unit, effective cutoff and provenance. Reject an ambiguous or unauthorized request.",
+    "twist": "A manager loses access while an old cached result is still warm.",
+    "twistKey": "Re-evaluate current permissions before lookup and before returning data, change the policy generation and invalidate stale entries. Never rely on prompt text to enforce access.",
+    "project": "Add a small read-only function over snapshot(release). Return the ticket total, release ID and evidence IDs. Test a stale release after rollback and one denied caller.",
+    "stretch": "Evaluate six synthetic agent questions for correct value, source, freshness and appropriate refusal. Include two ambiguous prompts and one cross-tenant request.",
+    "sql": {
+      "day": 24,
+      "title": "Fresh cache hits",
+      "prompt": "Return request ID and ID of the newest eligible cache entry, or NULL on a miss. Tenant, query key and snapshot must match. Entries cover [created, expires). Break ties on highest entry ID. Order by request ID.",
+      "hint": "Consider a correlated subquery with a deterministic top row.",
+      "why": "A key shared across tenants could return another tenant’s answer. An unexpired result can still point to the wrong snapshot. Which permissions or metric versions must also be part of a real cache key?",
+      "setup": "CREATE TABLE req(id INTEGER PRIMARY KEY, tenant TEXT, q TEXT, snap INT, ts INT);\nCREATE TABLE cache(id INTEGER PRIMARY KEY, tenant TEXT, q TEXT, snap INT,\n created INT, expires INT);\nINSERT INTO req VALUES (1,'A','x',2,10),(2,'A','x',2,15),(3,'B','x',2,11),\n (4,'A','x',3,10);\nINSERT INTO cache VALUES (1,'A','x',2,5,15),(2,'A','x',2,10,15),\n (3,'B','x',2,8,20),(4,'A','x',3,12,20);",
+      "solution": "SELECT r.id,(\n  SELECT c.id FROM cache c\n  WHERE c.tenant=r.tenant AND c.q=r.q AND c.snap=r.snap\n    AND c.created<=r.ts AND r.ts<c.expires\n  ORDER BY c.created DESC,c.id DESC LIMIT 1\n) AS cache_id\nFROM req r ORDER BY r.id;",
+      "expected": [
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          null
+        ],
+        [
+          3,
+          3
+        ],
+        [
+          4,
+          null
+        ]
+      ]
+    },
+    "python": {
+      "day": 24,
+      "title": "Trace the blast radius",
+      "prompt": "Each directed pair (upstream, downstream) is a dependency. Given failed datasets, return each affected dataset’s minimum downstream hop count, including failures at zero. Handle cycles. For A→B→C with A and C broken, B is one hop away and C is zero.",
+      "hint": "Seed a single queue with all failed nodes before walking any edges.",
+      "why": "Breadth-first search visits layers in increasing distance. Mark on enqueue so cycles terminate. Expected O(V+E) time and space including adjacency for distinct roots and V nodes, E edges. A first-visit depth-first walk may miss a shorter path.",
+      "starter": "def solve(edges, broken):\n    pass",
+      "solution": "def solve(edges, broken):\n    from collections import defaultdict, deque\n    graph = defaultdict(list)\n    for a, b in edges:\n        graph[a].append(b)\n    distance = dict.fromkeys(broken, 0)\n    queue = deque(distance)\n    while queue:\n        node = queue.popleft()\n        for child in graph[node]:\n            if child not in distance:\n                distance[child] = distance[node] + 1\n                queue.append(child)\n    return distance",
+      "tests": "assert solve([(\"A\",\"B\"),(\"B\",\"C\")],[\"A\",\"C\"]) == {\"A\":0,\"B\":1,\"C\":0}\nassert solve([(\"A\",\"B\"),(\"B\",\"A\")],[\"A\"]) == {\"A\":0,\"B\":1}\nassert solve([],[\"X\"]) == {\"X\":0}\nassert solve([(\"x\",\"y\")],[]) == {}"
+    }
+  },
+  {
+    "day": "25",
+    "title": "Trace downstream damage",
+    "round": "HLD",
+    "question": "How do you find every consumer affected by a corrupt source without looping forever?",
+    "answer": "Traverse downstream edges with a visited set. Breadth-first search gives minimum hop count. Restrict impact by the bad release and time range, then confirm actual consumption with read logs.",
+    "design": "Design lineage for raw events, state views, dashboards, exports and agent caches. Two routes feed the same dashboard and one dependency points back upstream. Prioritize the response.",
+    "designKey": "Capture dataset and release IDs, run IDs, owner, input versions and external delivery receipts. Traverse once per relevant node, deduplicate shared consumers, freeze money-moving outputs first and validate the lineage against actual reads.",
+    "twist": "One recipient downloaded a file and disconnected.",
+    "twistKey": "Revoke future access where possible, notify the owner with affected versions, issue a corrected export and track acknowledgement. A pointer change alone cannot retrieve an offline copy.",
+    "project": "Draw the lab dependency graph and mark consumers of the incorrect release. Implement or sketch a function returning affected consumers in order of distance. Test the diamond and cycle.",
+    "stretch": "Run a two-minute incident call with an executive. State impact, containment, uncertainty and next update time in plain language.",
+    "sql": {
+      "day": 25,
+      "title": "Downstream impact",
+      "prompt": "A source named raw is corrupt. Return the distinct downstream dataset names in alphabetical order, excluding raw itself. The lineage graph has a cycle and a diamond. The query must terminate.",
+      "hint": "Project only node identity in the recursive result. Which set operator removes revisits?",
+      "why": "Recursive UNION discards repeated names and bounds the search to reachable nodes. Appending a growing depth to each row defeats that protection. How would you compute the shortest path in a cyclic graph?",
+      "setup": "CREATE TABLE edges(src TEXT, dst TEXT);\nINSERT INTO edges VALUES ('raw','fact'),('raw','dim'),\n ('fact','report'),('dim','report'),('report','fact'),\n ('report','agent'),('agent','raw'),('other','orphan');",
+      "solution": "WITH RECURSIVE reached(node) AS (\n  SELECT 'raw'\n  UNION\n  SELECT e.dst FROM reached r JOIN edges e ON e.src=r.node\n)\nSELECT node FROM reached WHERE node<>'raw' ORDER BY node;",
+      "expected": [
+        [
+          "agent"
+        ],
+        [
+          "dim"
+        ],
+        [
+          "fact"
+        ],
+        [
+          "report"
+        ]
+      ]
+    },
+    "python": {
+      "day": 25,
+      "title": "Schedule a dependency graph",
+      "prompt": "Tasks are unique strings. Each (a,b) requires a before b. All endpoints are listed. Return the lexicographically smallest valid order or None if cyclic, including isolated tasks. For a→b and independent c, return [a,b,c].",
+      "hint": "Count remaining prerequisites. Which data structure picks the alphabetically first ready task?",
+      "why": "A zero-indegree task is safe to run. Greedily choose the smallest for the earliest differing position. Leftover tasks imply a cycle. Expected O(E + V log(V+1)) time and O(V+E) space with bounded labels.",
+      "starter": "def solve(tasks, edges):\n    pass",
+      "solution": "def solve(tasks, edges):\n    import heapq\n    children = {t: [] for t in tasks}\n    degree = dict.fromkeys(children, 0)\n    for a, b in edges:\n        children[a].append(b)\n        degree[b] += 1\n    ready = [t for t in degree if degree[t] == 0]\n    heapq.heapify(ready)\n    order = []\n    while ready:\n        t = heapq.heappop(ready)\n        order.append(t)\n        for child in children[t]:\n            degree[child] -= 1\n            if degree[child] == 0:\n                heapq.heappush(ready, child)\n    return order if len(order) == len(degree) else None",
+      "tests": "assert solve([\"a\",\"b\",\"c\"],[(\"a\",\"b\")]) == [\"a\",\"b\",\"c\"]\nassert solve([\"x\",\"y\"],[(\"x\",\"y\"),(\"y\",\"x\")]) is None\nassert solve([\"a\"],[(\"a\",\"a\")]) is None\nassert solve([],[]) == []"
+    }
+  },
+  {
+    "day": "26",
+    "title": "Backfill without a second outage",
+    "round": "HLD",
+    "question": "Which capacity number decides if a backfill can coexist with live work?",
+    "answer": "Use sustainable spare throughput after live peak demand and a safety reserve. Divide backlog by that net rate. Also check source retention, serving latency and hot partitions.",
+    "design": "Repair 72 million events. Sustainable capacity is 12,000/s, live use is 8,000/s and reserve is 2,000/s. Can you finish in eight hours? Design the run and abort criteria.",
+    "designKey": "Only 2,000/s remains. The theoretical minimum is 36,000 seconds or 10 hours. Eight hours needs 2,500/s before overhead. Add at least 500/s of effective capacity, reduce scope or renegotiate the deadline. Isolate resources and validate outputs before switching.",
+    "twist": "Live demand jumps to 10,500/s.",
+    "twistKey": "The reserve would be violated. Pause and persist progress. Use idempotent chunks, pin input versions and resume after live lag and latency recover. Reconcile concurrent changes before cutover.",
+    "project": "Create a missing-range manifest for the lab and define per-range IDs and checkpoints. Simulate a failed middle range and resume without rewriting published money twice.",
+    "stretch": "Propose a migration with dual reads, shadow checks, a canary release and a rollback trigger. Explain who signs off on financial equivalence.",
+    "sql": {
+      "day": 26,
+      "title": "Find missing backfills",
+      "prompt": "Days 1 through 10 should each have at least one successful run. Return missing days compressed into maximal consecutive ranges with start, end and day count. Sort by start. Repeated successes and failed retries must be harmless.",
+      "hint": "Generate the expected days. On missing days, subtract a consecutive row number from the day.",
+      "why": "Day minus row number stays constant inside a consecutive run. An existence check avoids duplicated success records. What changes when weekends and holidays do not require a run?",
+      "setup": "CREATE TABLE runs(day INT, status TEXT);\nINSERT INTO runs VALUES (2,'ok'),(2,'ok'),(3,'failed'),(5,'ok'),\n (6,'ok'),(6,'failed'),(9,'ok'),(11,'ok');",
+      "solution": "WITH RECURSIVE days(d) AS (\n  VALUES(1) UNION ALL SELECT d+1 FROM days WHERE d<10\n), missing AS (\n  SELECT d,d-ROW_NUMBER() OVER (ORDER BY d) AS grp\n  FROM days WHERE NOT EXISTS (\n    SELECT 1 FROM runs WHERE day=d AND status='ok'\n  )\n)\nSELECT MIN(d),MAX(d),COUNT(*) FROM missing\nGROUP BY grp ORDER BY MIN(d);",
+      "expected": [
+        [
+          1,
+          1,
+          1
+        ],
+        [
+          3,
+          4,
+          2
+        ],
+        [
+          7,
+          8,
+          2
+        ],
+        [
+          10,
+          10,
+          1
+        ]
+      ]
+    },
+    "python": {
+      "day": 26,
+      "title": "Choose the most valuable backfills",
+      "prompt": "One cluster runs one job at a time. Each job has (start, end, value) with start before end. Touching jobs fit. Return maximum total value, allowing zero jobs. [(0,3,5),(3,5,4),(0,5,8)] gives 9.",
+      "hint": "Sort by finish. Compare skipping a job with taking it plus the best compatible prefix.",
+      "why": "dp[i] holds the optimum among the first i jobs. Binary search finds how many previous jobs finish in time. O(n log n) time and O(n) space. Earliest finish alone maximizes count for equal rewards and can sacrifice value.",
+      "starter": "def solve(jobs):\n    pass",
+      "solution": "def solve(jobs):\n    from bisect import bisect_right\n    ordered = sorted(jobs, key=lambda job: job[1])\n    ends = [job[1] for job in ordered]\n    dp = [0]\n    for i, (start, end, value) in enumerate(ordered):\n        j = bisect_right(ends, start, 0, i)\n        dp.append(max(dp[-1], dp[j] + value))\n    return dp[-1]",
+      "tests": "assert solve([(0,3,5),(3,5,4),(0,5,8)]) == 9\nassert solve([(1,2,1),(0,4,9),(2,3,1)]) == 9\nassert solve([(0,1,-2)]) == 0\nassert solve([]) == 0"
+    }
+  },
+  {
+    "day": "27",
+    "title": "Promote one consistent release",
+    "round": "LLD",
+    "question": "What is the smallest operation readers must see atomically?",
+    "answer": "Publish one complete version reference after all dependent objects and checks are durable. Readers pin it once per request. Updating several independent current flags risks mixed versions.",
+    "design": "Design ReleaseStore.stage, validate, promote and rollback. Show two writers racing to publish against the same base. Identify durable state, returned errors and retry behavior.",
+    "designKey": "Use immutable manifests with input IDs, checks and affected partitions. Compare expected generation within a transaction. One writer wins. The loser reloads, reconciles and revalidates. Reclaim only unreferenced data after reader retention expires.",
+    "twist": "A release contains a valid schema change that the old application cannot read.",
+    "twistKey": "A pointer rollback is useful only when readers and old snapshots are compatible. Use compatible reader rollout first, explicit schema versions and a tested fallback or a forward repair.",
+    "project": "Diff releases 1, 2 and 3 by ticket. Test the 1→2→1 stale-writer case using a parent ID alone, then add a monotonic generation check. Explain why the old guard fails.",
+    "stretch": "Sketch how partition manifests reduce write amplification. Describe which checks must still span partitions.",
+    "sql": {
+      "day": 27,
+      "title": "Compare releases",
+      "prompt": "Compare two snapshots keyed by non-NULL ID. Return only changed IDs with type 'added', 'removed' or 'updated', plus old and new values, sorted by ID. NULL is a valid value. A missing record and a record containing NULL are different.",
+      "hint": "Test key presence independently of value equality.",
+      "why": "Comparing only values hides inserted or deleted NULL rows. SQL inequality also misses transitions to NULL. How would you narrow a large comparison to changed partitions while retaining a full audit path?",
+      "setup": "CREATE TABLE old(id TEXT PRIMARY KEY NOT NULL, val INT);\nCREATE TABLE new(id TEXT PRIMARY KEY NOT NULL, val INT);\nINSERT INTO old VALUES ('A',1),('B',NULL),('C',4),('D',NULL),('F',9);\nINSERT INTO new VALUES ('A',1),('B',NULL),('C',NULL),('E',NULL),('F',10);",
+      "solution": "WITH keys AS (SELECT id FROM old UNION SELECT id FROM new)\nSELECT k.id,\n  CASE WHEN o.id IS NULL THEN 'added'\n       WHEN n.id IS NULL THEN 'removed'\n       ELSE 'updated' END AS change,\n  o.val,n.val\nFROM keys k LEFT JOIN old o ON o.id=k.id\nLEFT JOIN new n ON n.id=k.id\nWHERE o.id IS NULL OR n.id IS NULL OR o.val IS NOT n.val\nORDER BY k.id;",
+      "expected": [
+        [
+          "C",
+          "updated",
+          4,
+          null
+        ],
+        [
+          "D",
+          "removed",
+          null,
+          null
+        ],
+        [
+          "E",
+          "added",
+          null,
+          null
+        ],
+        [
+          "F",
+          "updated",
+          9,
+          10
+        ]
+      ]
+    },
+    "python": {
+      "day": 27,
+      "title": "Track rolling peak latency",
+      "prompt": "Return the maximum for every complete consecutive window of k samples in a list. Return [] if k is nonpositive or exceeds the list length. [4,1,3,3,2] with k=2 gives [4,3,3,3]. Aim for linear time.",
+      "hint": "Which older samples can never again become a maximum after a larger value arrives?",
+      "why": "Store candidate indices in decreasing value order. A newer equal value expires later and dominates an older one. Each index enters and exits once. O(n) time and O(k) additional space beyond results.",
+      "starter": "def solve(latencies, k):\n    pass",
+      "solution": "def solve(latencies, k):\n    from collections import deque\n    if k <= 0 or k > len(latencies):\n        return []\n    q, out = deque(), []\n    for i, value in enumerate(latencies):\n        while q and q[0] <= i - k:\n            q.popleft()\n        while q and latencies[q[-1]] <= value:\n            q.pop()\n        q.append(i)\n        if i >= k - 1:\n            out.append(latencies[q[0]])\n    return out",
+      "tests": "assert solve([4,1,3,3,2],2) == [4,3,3,3]\nassert solve([8,2,1,0],3) == [8,2]\nassert solve([1,3],1) == [1,3]\nassert solve([1],2) == []\nassert solve([1],0) == []"
+    }
+  },
+  {
+    "day": "28",
+    "title": "Mock 4 · Reserve the last seat",
+    "round": "Mock",
+    "question": "At the same minute one single-seat hold expires and another starts on that seat. How many holds count at that instant?",
+    "answer": "With half-open intervals the old hold is excluded at its end and the new one counts at its start. Combine equal-time deltas before computing occupancy. Capacity still requires an atomic write rule.",
+    "design": "LLD round. Design a seat hold service with a five-minute expiry, concurrent buyers, payment retries and a late callback. Write interfaces, a transition table and at least four tests.",
+    "designKey": "Use durable state and request IDs, an injected clock, a unique or conditional claim for each showing and seat, and ownership checks when confirming. Test exact expiry, repeated confirmation, competing holds and a timeout after payment.",
+    "twist": "The charge arrives after another customer acquired the seat.",
+    "twistKey": "Verify the original hold token and state. Keep the new owner’s reservation intact. Initiate a deduplicated compensation or manual review for the late charge and reconcile it to the payment provider.",
+    "project": "Demonstrate a failing stale-owner test and the fix. Add it to a CI pipeline, decide which failures must stop deployment and explain how you would confirm the change after release.",
+    "stretch": "Redo the design as a code review. Identify the check-then-act race, write the conditional update and show the losing caller’s response.",
+    "sql": {
+      "day": 28,
+      "title": "Concurrent reservations",
+      "prompt": "Each reservation consumes seats during [start, end). Return each room’s peak seats in use and earliest minute reaching that peak, in room order. Include only rooms with reservations. Do not expand intervals into minutes.",
+      "hint": "Convert starts and ends into signed changes. Combine simultaneous events before the running sum.",
+      "why": "Aggregating by timestamp prevents phantom overlap at a shared boundary. UNION ALL preserves equal changes from distinct bookings. How would you return every interval above capacity?",
+      "setup": "CREATE TABLE bookings(room TEXT, start INT, end INT, seats INT);\nINSERT INTO bookings VALUES\n ('A',1,4,2),('A',2,4,3),('A',4,6,5),\n ('B',1,5,2),('B',1,3,2),('B',4,8,4);",
+      "solution": "WITH edges AS (\n  SELECT room,start AS t,seats AS delta FROM bookings\n  UNION ALL\n  SELECT room,end,-seats FROM bookings\n), load AS (\n  SELECT room,t,SUM(SUM(delta)) OVER (\n    PARTITION BY room ORDER BY t ROWS UNBOUNDED PRECEDING\n  ) AS used FROM edges GROUP BY room,t\n), ranked AS (\n  SELECT *,ROW_NUMBER() OVER (\n    PARTITION BY room ORDER BY used DESC,t\n  ) AS rn FROM load\n)\nSELECT room,used,t FROM ranked WHERE rn=1 ORDER BY room;",
+      "expected": [
+        [
+          "A",
+          5,
+          2
+        ],
+        [
+          "B",
+          6,
+          4
+        ]
+      ]
+    },
+    "python": {
+      "day": 28,
+      "title": "Mock · Find the shortest evidence span",
+      "prompt": "Find the shortest contiguous span containing all required tokens including repetitions. Return half-open (start,end) indices, choosing the earliest tie. Return None if impossible and (0,0) for an empty requirement. For list('ABACA') requiring A,A,C return (2,5).",
+      "hint": "Count missing occurrences. When all are covered, shrink from the left until coverage breaks.",
+      "why": "Positive counts represent deficits and negative counts surplus. Each index moves forward at most once. Expected O(n+m) time and O(u) space for n tokens, m required occurrences, u distinct required tokens. Recording only required keys limits memory.",
+      "starter": "def solve(tokens, required):\n    pass",
+      "solution": "def solve(tokens, required):\n    from collections import Counter\n    need = Counter(required)\n    missing = sum(need.values())\n    if not missing:\n        return (0, 0)\n    left, best = 0, None\n    for right, token in enumerate(tokens, 1):\n        if token in need:\n            missing -= int(need[token] > 0)\n            need[token] -= 1\n        while missing == 0:\n            if best is None or right - left < best[1] - best[0]:\n                best = left, right\n            old = tokens[left]\n            left += 1\n            if old in need:\n                need[old] += 1\n                missing += int(need[old] > 0)\n    return best",
+      "tests": "assert solve(list(\"ABACA\"),list(\"AAC\")) == (2,5)\nassert solve(list(\"ABBAB\"),list(\"AB\")) == (0,2)\nassert solve([\"a\"],[\"a\",\"a\"]) is None\nassert solve([],[]) == (0,0)"
+    }
+  },
+  {
+    "day": "29",
+    "title": "Mock 5 · Recover a stalled stream",
+    "round": "Mock",
+    "question": "A consumer resumes with a gap in one partition. Why is maximum observed offset unsafe?",
+    "answer": "Successful later work cannot certify a missing earlier record. Restore a proven per-partition boundary, replay committed effects idempotently and validate source coverage and sink state before announcing recovery.",
+    "design": "HLD round. Ingest 20,000 one-kilobyte events/s plus support notes, serve 500 queries/hour and recover a six-hour outage within two hours while arrivals continue. State retention, read isolation and cost controls.",
+    "designKey": "The event backlog is 432 million or 432 GB at decimal units before replication and notes. Drain needs 60,000/s on top of 20,000/s live. Plan above 80,000/s for overhead. Partition by stable key, retain sufficient history and pin verified snapshots.",
+    "twist": "One tenant owns half the traffic and requires per-ticket order.",
+    "twistKey": "Distribute by tenant and ticket together, isolate tenant budgets and monitor hot keys. One very hot ticket still serializes. Deduplicate at the sink and compare independent per-ticket settlement before publication.",
+    "project": "Draw the scaled lab architecture entirely from memory. Mark the first bottleneck, the replay boundary, the human escalation path and the controls protecting agent queries.",
+    "stretch": "Cut the budget by half. Choose one relaxed requirement and quantify its effect on catch-up time or freshness.",
+    "sql": {
+      "day": 29,
+      "title": "Recover a stalled stream",
+      "prompt": "Each partition has a last committed offset. An offset counts as processed if any attempt succeeded. Return partition and highest contiguous safe offset after the checkpoint, sorted by partition. Never skip a gap. Include partitions with no successful progress.",
+      "hint": "Deduplicate successful offsets above each checkpoint and number them. When does offset equal checkpoint plus row number?",
+      "why": "After the first gap, every later distinct offset is larger than its expected position. MAX(offset) alone would skip unprocessed events. What changes for a compacted source whose offsets legitimately have gaps?",
+      "setup": "CREATE TABLE checkpoints(part TEXT PRIMARY KEY, last_ok INT);\nCREATE TABLE attempts(part TEXT, off INT, ok INT);\nINSERT INTO checkpoints VALUES ('A',7),('B',3),('C',0),('D',1);\nINSERT INTO attempts VALUES\n ('A',7,1),('A',8,1),('A',8,1),('A',9,0),('A',10,1),\n ('B',4,0),('B',4,1),('B',5,1),('C',2,1);",
+      "solution": "WITH done AS (\n  SELECT DISTINCT a.part,a.off FROM attempts a\n  JOIN checkpoints c ON c.part=a.part\n  WHERE a.ok=1 AND a.off>c.last_ok\n), numbered AS (\n  SELECT *,ROW_NUMBER() OVER (\n    PARTITION BY part ORDER BY off\n  ) AS pos FROM done\n)\nSELECT c.part,COALESCE(MAX(n.off),c.last_ok) AS safe\nFROM checkpoints c LEFT JOIN numbered n\n  ON n.part=c.part AND n.off=c.last_ok+n.pos\nGROUP BY c.part,c.last_ok ORDER BY c.part;",
+      "expected": [
+        [
+          "A",
+          8
+        ],
+        [
+          "B",
+          5
+        ],
+        [
+          "C",
+          0
+        ],
+        [
+          "D",
+          1
+        ]
+      ]
+    },
+    "python": {
+      "day": 29,
+      "title": "Mock · Predict the earliest publish time",
+      "prompt": "Given a dictionary of task to nonnegative duration and (prerequisite, task) edges with known endpoints, compute total elapsed time with unlimited workers. Return None for any cycle. A and B take 4 and 7 before C takes 3, so the result is 10.",
+      "hint": "When two parents converge, does the child wait for their sum or their maximum finish time?",
+      "why": "During topological traversal propagate the latest predecessor finish. Once all incoming edges clear, the start is final. Expected time and space O(V+E). Resource limits can make the critical path only a lower bound.",
+      "starter": "def solve(duration, edges):\n    pass",
+      "solution": "def solve(duration, edges):\n    from collections import deque\n    children = {x: [] for x in duration}\n    degree = dict.fromkeys(duration, 0)\n    start = dict.fromkeys(duration, 0)\n    for x, y in edges:\n        children[x].append(y)\n        degree[y] += 1\n    queue = deque(x for x in duration if not degree[x])\n    seen = elapsed = 0\n    while queue:\n        x = queue.popleft()\n        seen += 1\n        finish = start[x] + duration[x]\n        elapsed = max(elapsed, finish)\n        for y in children[x]:\n            start[y] = max(start[y], finish)\n            degree[y] -= 1\n            if not degree[y]:\n                queue.append(y)\n    return elapsed if seen == len(duration) else None",
+      "tests": "assert solve({\"a\":4,\"b\":7,\"c\":3},[(\"a\",\"c\"),(\"b\",\"c\")]) == 10\nassert solve({\"a\":1,\"b\":3},[(\"b\",\"b\")]) is None\nassert solve({\"a\":9,\"b\":2},[]) == 9\nassert solve({},[]) == 0"
+    }
+  },
+  {
+    "day": "30",
+    "title": "Final · Defend a payments platform",
+    "round": "Mock",
+    "question": "After a rollback and replay, how would you demonstrate that each payment has the correct balance and every affected consumer has been addressed?",
+    "answer": "Reconcile key coverage, per-key balances, release lineage and input positions against an independent source. Repeat the same recovery and verify no new effect. Confirm downstream corrections and label unresolved exceptions.",
+    "design": "Final panel. Design a payments and disputes platform with read-only evidence for agents. Alternate between architecture and a versioned apply function. Handle retries, late disputes, text that conflicts with the ledger and a rollback while clients are reading.",
+    "designKey": "Start with capture, refund, chargeback and dispute grains. Define authoritative state and balance limits. Draw raw events, validated changes, versioned output, evidence access and settlement. Show a concurrency guard, cost at 10×, one failure trace and a test for each critical invariant.",
+    "twist": "The panel wants evidence for a claim that this design can handle ten times the traffic. Which results are observations and which are estimates?",
+    "twistKey": "Show the measured baseline, dataset and machine configuration for the synthetic incident. Identify the assumptions behind the scale estimate, then propose a load test and a result that would force a redesign.",
+    "project": "Run your own implementation cold. Show the blocked bad batch, the plausible wrong refund, the rollback, the corrected release and a duplicate replay. Record a three-minute explanation and choose the weakest round for a fresh retest.",
+    "stretch": "Change the domain to supply-chain returns. Map the authoritative event, state key, correction process and one counterexample that breaks the original design.",
+    "sql": {
+      "day": 30,
+      "title": "Chargeback exposure",
+      "prompt": "As of ingest day 5 inclusive, return each merchant’s captured cents, open exposure and realized loss in merchant order. Each dispute belongs to one payment. Highest known revision per dispute wins. Exact replays are possible. Open contributes exposure, lost contributes loss and won contributes neither. Include payments with no disputes.",
+      "hint": "Resolve knowledge time and revisions, then aggregate at payment grain before rolling up to merchant.",
+      "why": "Joining raw disputes would multiply captured cents. Filtering to open first would resurrect a resolved case. How would you flag a payment whose combined loss and exposure exceed its capture, and avoid hiding the discrepancy?",
+      "setup": "CREATE TABLE pay(id INTEGER PRIMARY KEY, merchant TEXT, cents INT);\nCREATE TABLE disputes(id TEXT, pid INT, rev INT, ingest INT, state TEXT, cents INT);\nINSERT INTO pay VALUES (1,'A',900),(2,'A',600),(3,'B',300),(4,'C',400);\nINSERT INTO disputes VALUES\n ('x',1,1,1,'open',200),('x',1,2,4,'lost',200),\n ('y',1,1,3,'open',100),('y',1,1,3,'open',100),('y',1,2,6,'won',100),\n ('z',2,1,2,'open',90),('z',2,2,5,'won',90),('u',3,1,5,'lost',80);",
+      "solution": "WITH known AS (\n  SELECT DISTINCT * FROM disputes WHERE ingest<=5\n), ranked AS (\n  SELECT *,ROW_NUMBER() OVER (\n    PARTITION BY id ORDER BY rev DESC\n  ) AS rn FROM known\n), per_payment AS (\n  SELECT pid,\n    SUM(CASE WHEN state='open' THEN cents ELSE 0 END) AS exposure,\n    SUM(CASE WHEN state='lost' THEN cents ELSE 0 END) AS loss\n  FROM ranked WHERE rn=1 GROUP BY pid\n)\nSELECT p.merchant,SUM(p.cents) AS captured,\n       SUM(COALESCE(d.exposure,0)),SUM(COALESCE(d.loss,0))\nFROM pay p LEFT JOIN per_payment d ON d.pid=p.id\nGROUP BY p.merchant ORDER BY p.merchant;",
+      "expected": [
+        [
+          "A",
+          1500,
+          100,
+          200
+        ],
+        [
+          "B",
+          300,
+          0,
+          80
+        ],
+        [
+          "C",
+          400,
+          0,
+          0
+        ]
+      ]
+    },
+    "python": {
+      "day": 30,
+      "title": "Final · Reconcile payment reversals",
+      "prompt": "Process (event_id, payment_id, kind, positive_cents) in arrival order. Each payment accepts one capture, then refunds or chargebacks up to its remaining balance. Reject unknown kinds, premature reversals, second captures and overdrafts. Ignore identical replays including rejected events. A reused ID with different payload rejects each conflict and preserves the first payload. Return (remaining_by_payment, rejected_ids) in rejection order. Capture 10 then chargeback 4 leaves 6.",
+      "hint": "Keep event identity separate from payment state. When must you remember a rejected ID?",
+      "why": "Record first-seen payloads before validating business state. A replay cannot turn a rejected event into a valid reversal later. Expected O(n) time with O(unique IDs + payments) workspace plus output. Defend a durable transaction boundary, retention policy and alternate treatment for late captures.",
+      "starter": "def solve(events):\n    pass",
+      "solution": "def solve(events):\n    seen, balance, rejected = {}, {}, []\n    for event, payment, kind, cents in events:\n        payload = payment, kind, cents\n        if event in seen:\n            if seen[event] != payload:\n                rejected.append(event)\n            continue\n        seen[event] = payload\n        if kind == \"capture\" and payment not in balance:\n            balance[payment] = cents\n        elif kind in (\"refund\", \"chargeback\") and balance.get(payment, 0) >= cents:\n            balance[payment] -= cents\n        else:\n            rejected.append(event)\n    return balance, rejected",
+      "tests": "assert solve([(1,\"a\",\"capture\",10),(2,\"a\",\"chargeback\",4),(2,\"a\",\"chargeback\",4)]) == ({\"a\":6},[])\nassert solve([(1,\"a\",\"refund\",3),(2,\"a\",\"capture\",5),(1,\"a\",\"refund\",3)]) == ({\"a\":5},[1])\nassert solve([(1,\"a\",\"capture\",5),(1,\"b\",\"capture\",6),(2,\"a\",\"refund\",6),(3,\"a\",\"refund\",5),(4,\"a\",\"capture\",1)]) == ({\"a\":0},[1,2,4])\nassert solve([(1,\"z\",\"void\",7),(2,\"a\",\"chargeback\",5)]) == ({},[1,2])\nassert solve([]) == ({},[])"
+    }
+  }
+]

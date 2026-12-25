@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Interview practice · Daily Executor</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script src="sync.js" defer></script>
+<script src="runner.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<header class="head">
+  <a class="brand" href="./"><svg aria-hidden="true" width="36" height="36" viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="#dc582d"/><path d="M8 26V16h5v10zm8 0V8h5v18zm8 0V12h5v14z" fill="#fff"/></svg>Daily Executor</a>
+  <a class="classic" href="../">84-day course ↗</a>
+  <div class="actions"><button type="button" id="connect"><i id="dot"></i><span id="status">This browser only</span></button>
+  <button id="save" class="primary">Save checkpoint</button></div>
+</header>
+<main>
+  <aside>
+    <div class="rail-head"><p class="label">2027 · Interview practice</p>
+      <h2>30-day sprint</h2>
+      <div class="metrics"><b id="done">0 of 30 complete</b><span id="count">0%</span></div>
+      <progress id="meter" value="0" max="30" aria-label="Days completed"></progress>
+    </div>
+    <div id="filters" class="segments"><button data-filter="all" aria-pressed="true">All</button><button data-filter="due">Retry</button><button data-filter="mock">Mocks</button></div>
+    <nav aria-label="Sessions" id="sessions"></nav>
+  </aside>
+  <article>
+    <div class="toolbar"><label class="mobile">Session <select id="jump"></select></label>
+      <span class="label" id="eyebrow"></span>
+      <a id="notion" hidden target="_blank" rel="noreferrer">Open in Notion ↗</a>
+      <button id="prev" aria-label="Previous day">←</button><button id="next" aria-label="Next day">→</button></div>
+    <h1 id="topic">Loading your sessions…</h1>
+    <div class="summary"><span id="type"></span><span>3 h 30 min</span><span id="checkpointCount"></span><select id="progress" aria-label="Session progress"><option>Ready</option><option>In progress</option><option>Done</option></select></div>
+    <section id="conflict" class="warn" hidden></section>
+    <div class="tabs" id="steps" aria-label="Practice blocks"></div>
+    <section id="panel" aria-label="Exercise"></section>
+    <div class="foot"><button id="back">← Previous block</button><small id="pending" aria-live="polite"></small><button class="primary" id="forward">Next block →</button></div>
+  </article>
+</main>
+<dialog id="settings">
+  <div class="flex"><h2>Progress &amp; sync</h2><button id="dismiss" aria-label="Close">×</button></div>
+  <p id="syncInfo"></p>
+  <p>Edits save in this browser immediately. When paired, checkpoints and five-minute saves send one batch of changes to your private GitHub repository. Clean saves only check for changes.</p>
+  <p>The 30-day tracker also syncs its status, scores, dates, four task checks and missed questions with Notion. Drafts and the 84-day course stay out of Notion.</p>
+  <details id="setup"><summary>Connect GitHub and Notion</summary>
+    <p>Run the companion from the DE project on your computer. Use the private link it opens. For this hosted page, start it with the Pages option.</p>
+    <pre>python3 sync/start.py --pages</pre>
+    <a target="_blank" rel="noreferrer" href="https://github.com/narendranathe/DE/blob/main/sync/README.md">Setup instructions ↗</a>
+    <p>Keep service credentials on your computer. Never put them into an exercise or note.</p></details>
+  <div class="flex gap"><button id="export">Export progress</button><button id="disconnect">Disconnect</button><button id="now" class="primary">Sync now</button></div>
+</dialog>
+<div role="status" id="toast" hidden></div>
+</body></html>
