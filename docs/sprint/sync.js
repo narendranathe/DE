@@ -1,15 +1,17 @@
-/* Durable per-field outbox shared by the sprint and the original course.
- * Only a short-lived loopback pairing key ever enters the tab. */
+/* Provider credentials stay in the companion. This browser holds a
+ * revocable device grant scoped to one private study profile. */
 (function(){
 'use strict';
-const prefix = 'de.practice.v1.';
-const session = 'de.pair.v1';
+const guest = 'de.practice.v1.', authKey='de.device.v2';
+let prefix=guest, profile=null, boot=null, closing=false;
 const remote = 'http://127.0.0.1:8765/api/sync';
 const blank = {progress:'Ready', coldScore:null, mockScore:null, miss:'', retry:null, planned:null,
   sqlDone:false, pythonDone:false, designDone:false, projectDone:false,
-  sqlCode:'', pythonCode:'', recallNotes:'', designNotes:'', projectNotes:'', tracker:null, playground:null};
+  sqlCode:'', pythonCode:'', recallNotes:'', designNotes:'', projectNotes:'', tracker:null, playground:null, location:null};
 const fields = Object.keys(blank);
 const classic = {tracker:'daily-executor.v4',playground:'daily-executor.playground'};
+const loadedClassic = {};
+const originalClassic={...classic};
 let pair, linkMap={}, working=false, again=false, retryTimer, checkpoint, failures=0, lastSuccess=0;
 let message='This browser only', mode='local', lastCommit='', volatile=false;
 const items = new Map();
@@ -22,7 +24,7 @@ function summary(){
   const entries = [...items.values()];
   const pending = entries.filter(a=>a.dirty).length;
   const conflicts = entries.filter(a=>a.conflict !== undefined);
-  return {paired:!!pair,pending,conflicts,lastCommit,lastSuccess,
+  return {paired:!!pair,login:profile?.login||'',pending,conflicts,lastCommit,lastSuccess,
     mode:volatile?'error':conflicts.length?'conflict':mode,
     message:volatile?'Storage full. Export now.':conflicts.length?'Resolve conflicting edits':message};
 }
@@ -32,25 +34,93 @@ function put(rec){
   catch(_){volatile=true;}
 }
 function restore(key,value){
-  if(!key || !key.startsWith(prefix) || !value)return;
+  if(!key || !key.startsWith(prefix) || !value ||
+    !/^(0[1-9]|[12]\d|30|classic|resume)\./.test(key.slice(prefix.length)))return;
   try{
     const rec=JSON.parse(value);
     if(key===storageKey(rec.day,rec.key)&&fields.includes(rec.key))items.set(key,rec);
   }catch(_){volatile=true}
 }
-try{
-  let token=new URLSearchParams(location.hash.slice(1)).get('pair');
-  if(token && /^[\w-]{43}$/.test(token)){
-    history.replaceState(null,'',location.pathname+location.search);
-    sessionStorage.setItem(session,token);
+function validProfile(user){
+  return user && /^\d+-[a-f0-9]{64}$/.test(user.account) && /^[a-zA-Z0-9-]{1,39}$/.test(user.login)
+    && /^[\w-]{43}$/.test(user.device);
+}
+function loadCache(user){
+  profile=user;pair=user?.device;
+  prefix=user?'de.user.'+user.account+'.':guest;
+  items.clear();
+  for(const [k,name] of Object.entries(originalClassic)){
+    classic[k]=user?prefix+'legacy.'+name:name;
+    loadedClassic[k]=localStorage.getItem(classic[k]);
   }
-  pair=sessionStorage.getItem(session);
   for(let i=0;i<localStorage.length;i++){
     const key=localStorage.key(i);
     if(key && key.startsWith(prefix))restore(key,localStorage.getItem(key));
   }
-  lastCommit=localStorage.getItem('de.lastCommit')||'';
-} catch(_){volatile=true;}
+  lastCommit=localStorage.getItem(prefix+'commit')||'';
+  if(user){mode='saving';message='Connecting…'}
+}
+async function accountRequest(action,token){
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),12000);
+  try{
+    const res=await fetch(remote.replace('/sync','/'+action),{method:'POST',cache:'no-store',
+      credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+      body:'{}',signal:controller.signal});
+    if(!res.ok)throw Error('Session request failed');
+    return await res.json();
+  }finally{clearTimeout(timeout)}
+}
+function importGuest(){
+  if(!profile || localStorage.getItem(prefix+'offered'))return;
+  const guestKeys=Object.keys(localStorage).filter(k=>k.startsWith(guest)&&k!==guest+'commit');
+  const classicExists=Object.values(originalClassic).some(k=>localStorage.getItem(k)!==null);
+  if(!guestKeys.length&&!classicExists)return;
+  if(!confirm('Copy existing guest work on this browser to @'+profile.login+' for private backup? The guest copy stays separate.')){
+    localStorage.setItem(prefix+'offered','1');return;
+  }
+  for(const key of guestKeys){
+    try{
+      const r=JSON.parse(localStorage.getItem(key));
+      if(!items.has(storageKey(r.day,r.key))&&fields.includes(r.key))set(r.day,r.key,r.value);
+    }catch(_){volatile=true}
+  }
+  for(const [k,old] of Object.entries(originalClassic)){
+    const value=localStorage.getItem(old);
+    if(value!==null&&loadedClassic[k]===null&&!items.has(storageKey('classic',k))){
+      localStorage.setItem(classic[k],value);loadedClassic[k]=value;
+    }
+  }
+  localStorage.setItem(prefix+'offered','1');
+}
+try{
+  boot=new URLSearchParams(location.hash.slice(1)).get('pair');
+  if(boot)history.replaceState(null,'',location.pathname+location.search);
+  const stored=JSON.parse(localStorage.getItem(authKey)||'null');
+  loadCache(validProfile(stored)?stored:null);
+  sessionStorage.removeItem('de.pair.v1');
+}catch(_){volatile=true}
+async function connect(){
+  if(boot && /^[\w-]{43}$/.test(boot)){
+    let user;
+    try{user=await accountRequest('session',boot);if(!validProfile(user))throw Error()}
+    catch(_){status('Sign-in failed. Restart the companion.','error');return}
+    finally{boot=null}
+    const old=profile;
+    try{
+      localStorage.setItem(authKey,JSON.stringify(user));loadCache(user);importGuest();
+    }catch(_){volatile=true;return}
+    if(old&&old.account===user.account&&old.device!==user.device){
+      accountRequest('logout',old.device).catch(()=>{});
+    }
+  }
+  if(pair){
+    for(const key of Object.keys(classic)){
+      if(!items.has(storageKey('classic',key)))classicSave(key,false);
+    }
+    setTimeout(()=>flush('open'),0);
+  }
+}
 function get(day,key){
   const rec=items.get(storageKey(day,key));
   return rec?rec.value:blank[key];
@@ -72,7 +142,7 @@ function schedule(){
 function accept(rows,sent,conflicts){
   const changed=[];
   for(const [day,fieldsInRow] of Object.entries(rows)){
-    if(!/^(0[1-9]|[12]\d|30|classic)$/.test(day))continue;
+    if(!/^(0[1-9]|[12]\d|30|classic|resume)$/.test(day))continue;
     for(const [key,current] of Object.entries(fieldsInRow)){
       if(!fields.includes(key))continue;
       const name=storageKey(day,key), old=items.get(name);
@@ -98,11 +168,15 @@ function accept(rows,sent,conflicts){
 }
 async function flush(reason='manual'){
   clearTimeout(checkpoint);
-  if(!pair){status('Saved in this browser','local');return}
+  if(closing)return;
+  if(!pair){
+    status('Saved in this browser','local');return
+  }
   if(working){again=true;return}
   clearTimeout(retryTimer);
   const sent=new Map([...items].filter(([,r])=>r.dirty && r.conflict===undefined));
   const changes=[...sent.values()].map(({day,key,base,value})=>({day,key,base,value}));
+  const owner=pair;
   working=true;
   status('Syncing…','saving');
   const controller=new AbortController();
@@ -112,22 +186,23 @@ async function flush(reason='manual'){
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+pair},
       body:JSON.stringify({reason,changes}),signal:controller.signal});
     const data=await res.json();
+    if(closing||owner!==pair)return;
     if(!res.ok||!data.rows||!Array.isArray(data.conflicts)){
-      if(res.status===401){pair=null;sessionStorage.removeItem(session)}
+      if(res.status===401){leave(false);return}
       status(data.error||'Sync failed. Changes queued.','error');
       if(res.status>=500)retry();
       return;
     }
     failures=0;
     linkMap=data.links||{};
-    if(data.commit){lastCommit=data.commit;try{localStorage.setItem('de.lastCommit',lastCommit)}catch(_){volatile=true}}
+    if(data.commit){lastCommit=data.commit;try{localStorage.setItem(prefix+'commit',lastCommit)}catch(_){volatile=true}}
     accept(data.rows,sent,data.conflicts);
     lastSuccess=Date.now();
     const count=summary().pending;
     status(count?'Changes queued':'Synced · '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),count?'queued':'ok');
     if(data.conflicts.length && changes.length>data.conflicts.length)again=true;
   } catch(_){
-    status('Connection lost. Changes queued.','error');
+    status('Offline · restart companion to sync','error');
     retry();
   } finally{
     clearTimeout(cutoff); working=false;
@@ -144,10 +219,31 @@ function resolve(day,key,preferMine){
   put({day,key,base:old.conflict,value,dirty:value!==old.conflict});
   notify('refresh',[[day,key]]);flush('manual');
 }
-function disconnect(){
-  clearTimeout(checkpoint);clearTimeout(retryTimer);pair=null;
-  sessionStorage.removeItem(session);
-  status('This browser only','local');
+function leave(clean){
+  closing=true;
+  clearTimeout(checkpoint);clearTimeout(retryTimer);
+  pair=null;
+  try{
+    if(clean)for(const k of Object.keys(localStorage)){
+      if(k.startsWith(prefix)&&k!==prefix+'offered')localStorage.removeItem(k);
+    }
+    localStorage.removeItem(authKey);
+  }catch(_){status('Clear site data to sign out','error');return}
+  location.replace(location.pathname);
+}
+async function disconnect(){
+  if(!pair||closing)return;
+  if(summary().pending)await flush('manual');
+  const clean=!volatile&&!working&&!summary().pending;
+  if(!clean&&!confirm('Some work has not synced. Sign out and keep it on this browser for your next sign-in?'))return;
+  closing=true;
+  try{await accountRequest('logout',pair)}
+  catch(_){
+    if(!confirm('The companion is offline. Sign out in this browser now? Use --forget on the companion to revoke all device grants.')){
+      closing=false;return;
+    }
+  }
+  leave(clean);
 }
 function snapshot(){
   return JSON.stringify({version:1,exported:new Date().toISOString(),fields:[...items.values()]},null,2);
@@ -155,11 +251,23 @@ function snapshot(){
 function classicSave(key,auto){
   try{
     const v=localStorage.getItem(classic[key]);
-    if(v!==null)set('classic',key,v,auto);
+    if(v===null)return;
+    const known=items.get(storageKey('classic',key));
+    // A different device may have advanced its copy. Never silently replace
+    // that backup with a fresh browser's empty course or an older tab.
+    if(known && !known.dirty && known.value!==null && known.value!==v &&
+        known.value!==loadedClassic[key]){
+      put({day:'classic',key,value:v,base:loadedClassic[key]??null,dirty:true,conflict:known.value});
+      status('Resolve conflicting edits','conflict');
+    }else set('classic',key,v,auto);
+    loadedClassic[key]=v;
   }catch(_){volatile=true;status('Could not save locally','error')}
 }
-window.PracticeSync={get,set,flush,resolve,summary,disconnect,snapshot,link:day=>linkMap[day]};
+window.PracticeSync={ready:connect(),classicKey:k=>classic[k],get,set,flush,resolve,summary,disconnect,snapshot,link:day=>linkMap[day]};
 window.addEventListener('storage',e=>{
+  if(e.key===authKey||e.key===null){
+    closing=true;pair=null;location.replace(location.pathname);return;
+  }
   if(e.key?.startsWith(prefix)){
     restore(e.key,e.newValue);
     notify('refresh',[]);notify('status',summary());
@@ -173,12 +281,4 @@ document.addEventListener('visibilitychange',()=>{
   else if(!document.hidden&&(Date.now()-lastSuccess>300000||summary().pending))flush('resume');
 });
 setInterval(()=>{if(pair)flush('interval')},300000);
-// Import a pre-existing classic session only on the very first pairing.
-// Later restores stay explicit, so an old tab cannot replace newer answers.
-if(pair){
-  for(const key of Object.keys(classic)){
-    if(!items.has(storageKey('classic',key)))classicSave(key,false);
-  }
-  setTimeout(()=>flush('open'),0);
-}
 })();

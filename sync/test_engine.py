@@ -68,8 +68,9 @@ class Fixture(unittest.TestCase):
 class TestEngine(Fixture):
     def test_initial_snapshot_and_no_op(self):
         first = self.engine.sync(batch(reason="open"))
-        self.assertEqual(set(first["rows"]), set(engine.DAYS) | {"classic"})
+        self.assertEqual(set(first["rows"]), set(engine.DAYS) | {"classic", "resume"})
         self.assertEqual(first["rows"]["classic"], {"tracker": None, "playground": None})
+        self.assertEqual(first["rows"]["resume"], {"location": None})
         self.assertEqual(first["rows"]["01"]["sqlCode"], "")
         self.assertEqual(first["links"], self.notes.links)
         self.assertEqual(self.saved, {"version": 1, "source": SOURCE, "rows": first["rows"]})
@@ -77,6 +78,59 @@ class TestEngine(Fixture):
         self.assertIsNone(self.engine.sync(batch(reason="interval"))["commit"])
         self.assertEqual(self.github.save.call_count, 1)
         self.notes.write.assert_not_called()
+
+    def test_older_snapshot_defaults_to_no_location_without_an_upgrade_commit(self):
+        self.engine.sync(batch(edit("04", "sqlCode", "", "SELECT 4")))
+        del self.saved["rows"]["resume"]
+        self.github.save.reset_mock()
+        for reason in ("open", "interval", "resume"):
+            result = self.engine.sync(batch(reason=reason))
+            self.assertEqual(result["rows"]["resume"], {"location": None})
+            self.assertEqual(result["rows"]["04"]["sqlCode"], "SELECT 4")
+            self.assertIsNone(result["commit"])
+        self.github.save.assert_not_called()
+        self.assertNotIn("resume", self.saved["rows"])
+        self.engine.sync(batch(edit("resume", "location", None, "04:1")))
+        self.assertEqual(self.saved["rows"]["resume"], {"location": "04:1"})
+        self.assertEqual(self.github.save.call_count, 1)
+        self.notes.write.assert_not_called()
+
+    def test_resume_follows_last_navigation_across_devices_and_ignores_replay(self):
+        self.engine.sync(batch(edit("resume", "location", None, "01:0")))
+        other = engine.Engine(self.notes, self.github, SOURCE)
+        self.assertEqual(other.sync(batch(reason="open"))["rows"]["resume"]["location"], "01:0")
+        move = edit("resume", "location", None, "30:5")
+        latest = other.sync(batch(move))
+        self.assertEqual(latest["conflicts"], [])
+        self.assertEqual(latest["rows"]["resume"], {"location": "30:5"})
+        self.assertIsNone(self.engine.sync(batch(move, reason="retry"))["commit"])
+        self.assertEqual(self.revision, 2)
+        self.assertEqual(self.engine.sync(batch(reason="resume"))["rows"]["resume"]["location"], "30:5")
+        self.engine.sync(batch(edit("resume", "location", "30:5", None)))
+        self.assertEqual(self.saved["rows"]["resume"], {"location": None})
+        self.notes.write.assert_not_called()
+
+    def test_invalid_resume_edits_fail_before_io(self):
+        for bad in ("", "1:0", "00:0", "31:0", "04:6", "30:05", "01:-1", "01:0\n", 1, False, [], {}):
+            for base, value in [(bad, None), (None, bad)]:
+                with self.subTest(base=base, value=value), self.assertRaises(ValueError):
+                    self.engine.sync(batch(edit("resume", "location", base, value)))
+        for day, key in [("resume", "sqlDone"), ("01", "location"), ("classic", "location")]:
+            with self.subTest(day=day, key=key), self.assertRaises(ValueError):
+                self.engine.sync(batch(edit(day, key, None, "01:0")))
+        self.assertFalse(self.github.mock_calls)
+        self.assertFalse(self.notes.mock_calls)
+
+    def test_invalid_resume_snapshot_never_overwritten(self):
+        self.engine.sync(batch())
+        self.notes.read.reset_mock()
+        for row in (None, {}, {"location": "01:9"}, {"location": None, "extra": None}):
+            self.saved["rows"]["resume"] = row
+            with self.subTest(row=row), self.assertRaises((ValueError, RuntimeError)):
+                self.engine.sync(batch(edit("01", "sqlDone", False, True)))
+        self.notes.read.assert_not_called()
+        self.notes.write.assert_not_called()
+        self.assertEqual(self.revision, 1)
 
     def test_one_batch_and_restore_after_restart(self):
         shared = {"01": {"progress": "In progress", "miss": "left join", "coldScore": 2,
@@ -86,7 +140,8 @@ class TestEngine(Fixture):
                  "projectNotes": "rollback", "recallNotes": "why?"}
         edits = [edit(d, k, self.days[d][k], v) for d, row in shared.items() for k, v in row.items()]
         edits += [edit("01", k, "", v) for k, v in extra.items()]
-        edits += [edit("classic", "tracker", None, TRACKER),
+        edits += [edit("resume", "location", None, "04:1"),
+                  edit("classic", "tracker", None, TRACKER),
                   edit("classic", "playground", None, PLAYGROUND)]
         saved = self.engine.sync(batch(*edits, reason="checkpoint"))
         self.notes.write.assert_called_once_with(shared)
@@ -100,20 +155,24 @@ class TestEngine(Fixture):
         restored = restart.sync(batch(reason="resume"))
         self.assertEqual(restored["rows"]["01"], {**self.days["01"], **extra})
         self.assertEqual(restored["rows"]["classic"], {"tracker": TRACKER, "playground": PLAYGROUND})
+        self.assertEqual(restored["rows"]["resume"], {"location": "04:1"})
         self.assertEqual(self.saved["rows"], restored["rows"])
         self.assertEqual(self.revision, 2)
         self.assertEqual(self.notes.write.call_count, 1)
 
     def test_conflict_keeps_the_whole_batch_pending(self):
-        self.engine.sync(batch(edit("01", "sqlCode", "", "other draft")))
+        self.engine.sync(batch(edit("01", "sqlCode", "", "other draft"),
+                               edit("resume", "location", None, "01:1")))
         self.days["02"]["coldScore"] = 3
         self.github.save.reset_mock()
         result = self.engine.sync(batch(edit("30", "pythonDone", False, True),
+                                        edit("resume", "location", None, "30:2"),
                                         edit("01", "sqlCode", "", "my draft"),
                                         edit("02", "coldScore", None, 4)))
         self.assertCountEqual(result["conflicts"], [["01", "sqlCode"], ["02", "coldScore"]])
         self.assertIsNone(result["commit"])
         self.assertFalse(result["rows"]["30"]["pythonDone"])
+        self.assertEqual(result["rows"]["resume"], {"location": "01:1"})
         self.assertEqual(result["rows"]["01"]["sqlCode"], "other draft")
         self.assertEqual(result["rows"]["02"]["coldScore"], 3)
         self.notes.write.assert_not_called()
@@ -272,6 +331,7 @@ class TestLocalService(Fixture):
         stub = Mock(pair=self.server.pair)
         with (patch.dict(os.environ, env), patch.object(sys, "argv", ["start.py", "--pages"]),
               patch.object(start, "GitHubStore", return_value=self.github),
+              patch.object(start, "Identity", return_value=Mock(login="demo")),
               patch.object(start, "Notion", return_value=self.notes),
               patch.object(start, "make_server", return_value=stub),
               patch.object(start, "background", return_value=None),

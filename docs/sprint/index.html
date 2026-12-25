@@ -14,7 +14,7 @@
 <header class="head">
   <a class="brand" href="./"><svg aria-hidden="true" width="36" height="36" viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="#dc582d"/><path d="M8 26V16h5v10zm8 0V8h5v18zm8 0V12h5v14z" fill="#fff"/></svg>Daily Executor</a>
   <a class="classic" href="../">84-day course ↗</a>
-  <div class="actions"><button type="button" id="connect"><i id="dot"></i><span id="status">This browser only</span></button>
+  <div class="actions"><button type="button" id="connect"><i id="dot"></i><span><strong id="account">Sign in</strong><span id="status">This browser only</span></span></button>
   <button id="save" class="primary">Save checkpoint</button></div>
 </header>
 <main>
@@ -42,15 +42,18 @@
 </main>
 <dialog id="settings">
   <div class="flex"><h2>Progress &amp; sync</h2><button id="dismiss" aria-label="Close">×</button></div>
+  <h3 id="signedAs">Sign in on this device</h3>
   <p id="syncInfo"></p>
+  <p id="trust" hidden>This browser stays signed in until you sign out or clear its data. Open the sprint home to resume your last day and block. Keep the companion running for cloud saves.</p>
   <p>Edits save in this browser immediately. When paired, checkpoints and five-minute saves send one batch of changes to your private GitHub repository. Clean saves only check for changes.</p>
   <p>The 30-day tracker also syncs its status, scores, dates, four task checks and missed questions with Notion. Drafts and the 84-day course stay out of Notion.</p>
-  <details id="setup"><summary>Connect GitHub and Notion</summary>
-    <p>Run the companion from the DE project on your computer. Use the private link it opens. For this hosted page, start it with the Pages option.</p>
+  <details id="setup"><summary>Sign in with the GitHub account you use for DE</summary>
+    <p>On your own computer, start the companion from the DE folder. It verifies your GitHub account, checks your private notebook and opens a one-time sign-in link. Use that tab to finish connecting.</p>
     <pre>python3 sync/start.py --pages</pre>
+    <p>Return in this browser to stay signed in. On a different computer, connect there once to retrieve your last synced exercise.</p>
     <a target="_blank" rel="noreferrer" href="https://github.com/narendranathe/DE/blob/main/sync/README.md">Setup instructions ↗</a>
     <p>Keep service credentials on your computer. Never put them into an exercise or note.</p></details>
-  <div class="flex gap"><button id="export">Export progress</button><button id="disconnect">Disconnect</button><button id="now" class="primary">Sync now</button></div>
+  <div class="flex gap"><button id="export">Export progress</button><button id="disconnect">Sign out</button><button id="now" class="primary">Sync now</button></div>
 </dialog>
 <div role="status" id="toast" hidden></div>
 </body></html>

@@ -1481,7 +1481,7 @@ JS = r'''
 (function(){
   'use strict';
   var D=window.DAYS, TOTAL=__TOTAL__, SEED=__SEED__;
-  var XP={REVIEW:20,READ:30,BUILD:50,PRACTICE:20,RECALL:25}, BONUS=25, KEY='daily-executor.v4';
+  var XP={REVIEW:20,READ:30,BUILD:50,PRACTICE:20,RECALL:25}, BONUS=25, KEY=window.PracticeSync.classicKey('tracker');
   var WC=window.WorkspaceCore, JD=window.Judge;   // question rules: hints, XP cost, saved attempts
   var $=function(i){return document.getElementById(i)};
   function esc(s){return String(s).replace(/[&<>"]/g,function(c){
@@ -1599,12 +1599,12 @@ JS = r'''
   var sync=window.PracticeSync;
   function checkpointMessage(){
     var info=sync.summary();
-    $('saveMessage').textContent=info.message+(info.conflicts.length?' · Open sprint to resolve':'');
+    $('saveMessage').textContent=(info.login?'@'+info.login+' · ':'')+info.message+(info.conflicts.length?' · Open sprint to resolve':'');
     var remote=sync.get('classic','tracker'), play=sync.get('classic','playground');
     try{
       $('restoreCheckpoint').hidden=!info.paired||!!info.conflicts.length||
         !((remote&&remote!==localStorage.getItem(KEY))||
-          (play&&play!==localStorage.getItem('daily-executor.playground')));
+          (play&&play!==localStorage.getItem(sync.classicKey('playground'))));
     }catch(e){$('restoreCheckpoint').hidden=true}
   }
   window.addEventListener('practice:status',checkpointMessage);
@@ -1618,7 +1618,7 @@ JS = r'''
     try{
       var remote=sync.get('classic','tracker'), play=sync.get('classic','playground');
       if(remote)localStorage.setItem(KEY,remote);
-      if(play)localStorage.setItem('daily-executor.playground',play);
+      if(play)localStorage.setItem(sync.classicKey('playground'),play);
       location.reload();
     }catch(e){$('saveMessage').textContent='RESTORE FAILED · EXPORT STATE'}
   };

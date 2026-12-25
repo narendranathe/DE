@@ -1,4 +1,4 @@
-"""Serialize batches. Notion owns the ten shared fields. GitHub also holds drafts."""
+"""Serialize batches. Notion owns the ten shared fields. GitHub also holds drafts and the resume position."""
 from copy import deepcopy
 import json
 from threading import Lock
@@ -7,11 +7,16 @@ from notion import DAYS, PROPERTIES, TASKS, _validate
 SHARED = set(PROPERTIES) | set(TASKS)
 EXTRA = {"sqlCode", "pythonCode", "designNotes", "projectNotes", "recallNotes"}
 CLASSIC = {"tracker", "playground"}
+SPECIAL_ROWS = {"classic": CLASSIC, "resume": {"location"}}
+LOCATIONS = {f"{day}:{block}" for day in DAYS for block in range(6)}
 REASONS = {"checkpoint", "manual", "interval", "open", "retry", "resume", "close"}
 
 
 def validate(day, key, value):
-    if day == "classic" and key in CLASSIC:
+    if day == "resume" and key == "location":
+        if value is not None and (not isinstance(value, str) or value not in LOCATIONS):
+            raise ValueError("Invalid resume location")
+    elif day == "classic" and key in CLASSIC:
         if value is None:
             return
         if not isinstance(value, str) or len(value) > 5_000_000:
@@ -68,19 +73,24 @@ class Engine:
                     set(saved) != {"version", "source", "rows"}):
                 raise RuntimeError("Wrong notebook or snapshot version. Check the configured repository.")
             stored = saved["rows"]
-            if not isinstance(stored, dict) or set(stored) != set(DAYS) | {"classic"}:
+            if not isinstance(stored, dict) or set(stored) - {"resume"} != set(DAYS) | {"classic"}:
                 raise RuntimeError("Incomplete backup. Inspect the private snapshot.")
             for day, row in stored.items():
-                if not isinstance(row, dict) or set(row) != (CLASSIC if day == "classic" else SHARED | EXTRA):
+                if not isinstance(row, dict) or set(row) != SPECIAL_ROWS.get(day, SHARED | EXTRA):
                     raise RuntimeError("Invalid progress snapshot. Inspect the private backup.")
                 for k, v in row.items():
                     validate(day, k, v)
+            # Project older v1 snapshots into the current shape in memory. A
+            # clean refresh must not create a commit merely to add this row.
+            if "resume" not in stored:
+                stored = {**stored, "resume": {"location": None}}
 
         # Always re-read after an interrupted save. A Notion write may already
         # have succeeded even when the previous GitHub PUT or response failed.
         fresh = self.notion.read()
         rows = {d: {**fresh[d], **{k: stored.get(d, {}).get(k, "") for k in EXTRA}} for d in DAYS}
         rows["classic"] = {k: stored.get("classic", {}).get(k) for k in CLASSIC}
+        rows["resume"] = stored.get("resume", {"location": None})
         merged = deepcopy(rows)
         patches, conflicts = {}, []
         for edit in payload["changes"]:
@@ -88,7 +98,9 @@ class Engine:
             current = rows[day][k]
             if current == edit["value"]:
                 continue
-            if current != edit["base"]:
+            # Only the navigation pointer follows the latest submitted choice.
+            # A stale answer, score or checkbox still blocks the whole batch.
+            if current != edit["base"] and (day, k) != ("resume", "location"):
                 conflicts.append([day, k])
                 continue
             merged[day][k] = edit["value"]
